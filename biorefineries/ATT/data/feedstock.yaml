@@ -2,8 +2,8 @@
 
 # Feedstock types of the ATT model: the NLR Sargassum preprint (Wiatrowski et al., 2026). att.yaml feed_preparation names the
 # fresh type (nlr_fresh, harvested Sargassum; it gives the preprint scale) and the presscake type (nlr_pressed, the ATT feed).
-# Each type carries its own dry-basis composition (mass fractions of dry solids, sum 1), used by
-# utils.make_sargassum_feed().
+# Each type carries the NLR dry-basis composition. ATT retains the NLR
+# presscake moisture and organic ratios, and sets dry ash in att.yaml.
 feedstock_type:
   # --- NLR Sargassum preprint (Wiatrowski et al., Research Square 2026,
   # doi 10.21203/rs.3.rs-11088425/v1), pelagic Sargassum from Puerto Rico.
@@ -43,4 +43,4 @@ feedstock_type:
       OtherSolids: 0.2959
     source:
       key: wiatrowski2026_preprint
-      note: "Table 1, 'Pressed Solids (15 psi)': ash 32.07, protein 5.71, carbohydrates 14.89, uronic acids 17.74 %; CHN 31.36/3.88/1.16 %. Moisture from Table 2 (23.7 % solids). Used as the presscake feed of the presscake configuration and as the cake composition of the fresh_sargassum configuration. The 40 psi sample (ash 28.54, CHN 31.76/3.89/1.27) has a lower electron capacity (138 vs 149 mmol e-/g daf, O by difference) and does not close the electron balance with the experimental team's gas slate."
+      note: "Table 1, 'Pressed Solids (15 psi)': ash 32.07, protein 5.71, carbohydrates 14.89, uronic acids 17.74 %; CHN 31.36/3.88/1.16 %. Moisture from Table 2 (23.7 % solids). ATT uses this source for moisture, relative organic component fractions and the upstream press-scale reference. The ATT ash fraction is specified in att.yaml."

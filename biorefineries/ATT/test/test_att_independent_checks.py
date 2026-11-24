@@ -22,14 +22,14 @@ from collections import defaultdict
 
 import numpy as np
 
-from biorefineries.ATT.analyses import inventory as inv
+from biorefineries.ATT.analyses import avoided_emissions, inventory as inv
 from biorefineries.ATT.analyses import scenarios as scen
 from biorefineries.ATT.analyses import tea as tea_mod
 
 H2_MW = 2.01588                                           # g/mol
 # Experimental summary values (design basis, evidence table): Ni-CatATT 1:1 gas yields on the daf feed [mmol/g daf].
 YIELD = {"H2": 54.15, "CH4": 0.60, "CO": 0.0, "CO2": 0.77}
-DAF_FRACTION = 1.0 - 0.3207                               # presscake: ash 32.07 wt % of the dry solids (Wiatrowski 2026)
+DAF_FRACTION = 0.75
 CO2_CAPTURE = 0.99                                        # scrubber design basis (att.yaml downstream.scrubber)
 # IRS Publication 946, Table A-1, 7-year MACRS, half-year convention.
 MACRS7 = (0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446)
@@ -90,7 +90,36 @@ class TestH2FromTheExperimentalYield(unittest.TestCase):
         daf_kgph = scen.ATT_S1["dry_feed_kgph"] * DAF_FRACTION
         expected = daf_kgph * 1e3 * YIELD["H2"] * 1e-3 / 1e3 * H2_MW                  # kg/h
         self.assertAlmostEqual(float(self.h2.imass["H2"]) / expected, 1.0, delta=1e-9)
-        self.assertAlmostEqual(float(self.h2.imass["H2"]) * self.sys.operating_hours / 1e3 / 2953.563, 1.0, delta=1e-6)
+        self.assertAlmostEqual(float(self.h2.imass["H2"]), 411.7378, delta=0.005)
+
+    def test_presscake_and_reactor_gases_close_on_independent_feed_bases(self):
+        streams = inv._streams(self.sys)
+        feed, gas = streams["att_sargassum_feed"], streams["att_gas"]
+        dry = float(feed.F_mass - feed.imass["Water"])
+        ash = sum(float(feed.imass[ID]) for ID in ("Ash", "NaCl", "KCl", "REO"))
+        organic = sum(float(feed.imass[ID]) for ID in
+                      ("Glucan", "Alginate", "Protein", "Fucoidan", "Mannitol", "OtherSolids"))
+        self.assertAlmostEqual(dry, ash + organic, places=8)
+        self.assertAlmostEqual(ash / dry, 0.25, places=10)
+        self.assertAlmostEqual(organic / dry, 0.75, places=10)
+        reactor = inv._units(self.sys)["U2"]
+        self.assertAlmostEqual(reactor._dry_sargassum_kgph, dry, places=7)
+        for ID, g_per_g_dry in {"H2": .08186993, "CH4": .00721911, "CO2": .02541549}.items():
+            self.assertAlmostEqual(float(gas.imol[ID]) * 1000 / organic, YIELD[ID], places=8)
+            self.assertAlmostEqual(float(gas.imol[ID]) * 1000 / dry, YIELD[ID] * 0.75, places=8)
+            self.assertAlmostEqual(float(gas.imass[ID]) / dry, g_per_g_dry, delta=3e-7)
+
+    def test_modeled_feed_elements_and_water_inventory(self):
+        feed = inv._streams(self.sys)["att_sargassum_feed"]
+        organic = avoided_emissions.organic_inventory(feed)
+        self.assertAlmostEqual(organic["element_mass_kg"]["C"], 1741.15954, delta=0.0174)
+        self.assertAlmostEqual(organic["element_mass_kg"]["S"], 3.11585, delta=4e-5)
+        self.assertAlmostEqual(feed.get_atomic_flow("Na") * 22.98977, 117.56264, delta=0.002)
+        self.assertAlmostEqual(feed.get_atomic_flow("K") * 39.0983, 249.57717, delta=0.003)
+        self.assertEqual(feed.get_atomic_flow("Ca"), 0.0)  # Native Ca/Mg are unresolved in Ash.
+        self.assertEqual(feed.get_atomic_flow("Mg"), 0.0)
+        balance = next(r for r in inv.get_att_water_balance(self.sys) if r["group"] == "check")
+        self.assertAlmostEqual(balance["kg_per_kg_dry"], 0.0, delta=1e-8)
 
     def test_product_composition(self):
         # H2 and the unscrubbed CH4 and CO2 (CO is zero); CH4 passes, 1 % of the CO2 is not captured; no other gas

@@ -104,9 +104,13 @@ def _register_rows():
     add("Feedstock", "Moisture as harvested", Y(fs, f"feedstock_type.{ftype}.moisture_frac"), "kg/kg wet", "feed",
         "Initial wet-basis moisture", SDB, "NLR preprint", f"feedstock.yaml:feedstock_type.{ftype}.moisture_frac",
         "Preprint value", affects="Process, LCA, TEA")
-    add("Feedstock", "Ash", Y(fs, f"feedstock_type.{ftype}.ash_wt_frac_dry"), "kg/kg dry", "feed",
+    add("Feedstock", "Ash (fresh scale reference)", Y(fs, f"feedstock_type.{ftype}.ash_wt_frac_dry"), "kg/kg dry", "feed",
         "Ash content (dry basis)", SDB, "NLR preprint", f"feedstock.yaml:feedstock_type.{ftype}.ash_wt_frac_dry",
-        "Preprint value", affects="Process, LCA, TEA")
+        "Preprint scale reference")
+    add("Feedstock", "Ash (ATT presscake)", Y("att.yaml", "att.feed_preparation.presscake_ash_wt_frac_dry"),
+        "kg/kg dry", "feed", "Total ash including trace REO and native salts", EXP,
+        "Revised experimental brief", "att.yaml:att.feed_preparation.presscake_ash_wt_frac_dry",
+        "Active ATT presscake", affects="Process, LCA, TEA")
     for comp, v in Y(fs, f"feedstock_type.{ftype}.dry_composition").items():
         add("Feedstock", f"Dry composition: {comp}", v, "kg/kg dry", "feed", "SaBRe pseudo-component", SDB,
             "NLR preprint, mapped to pseudo-components", f"feedstock.yaml:feedstock_type.{ftype}.dry_composition.{comp}",
@@ -973,26 +977,26 @@ def build_att_documentation():
 
 
 def _feedstock(sys):
+    from biorefineries.ATT.analyses.avoided_emissions import organic_inventory
+    from biorefineries.ATT.units._att import _SARGASSUM_ASH_IDS
+
     U2 = inv._units(sys)["U2"]
-    feed = U2.ins[0]
+    feed = inv._streams(sys)["att_sargassum_feed"]
     daf = float(U2._daf_sargassum_kgph)
     dry = float(U2._dry_sargassum_kgph)
-    AW = {"C": 12.011, "H": 1.008, "O": 15.999, "N": 14.007, "S": 32.06}
     ftype = Y("att.yaml", "att.feed_preparation.presscake_feedstock_type")      # the ATT feed
-    rows, tot = [], {e: 0.0 for e in AW}
+    rows = []
     for c in feed.chemicals:
         m = float(feed.imass[c.ID])
-        if m <= 0 or c.ID in ("Water", "NaOH", "Na2CO3"):
+        if m <= 0 or c.ID == "Water":
             continue
-        n = float(feed.imol[c.ID])
-        if c.ID != "Ash":
-            for e in AW:
-                tot[e] += n * c.atoms.get(e, 0) * AW[e]
+        inorganic = c.ID in _SARGASSUM_ASH_IDS
+        source = "att.yaml total ash and ash split" if inorganic else "NLR presscake ratios scaled to ATT DAF"
         rows.append(dict(item=f"Pseudo-component {c.ID}", wt_frac_dry=m / dry,
-                         wt_frac_daf=m / daf if c.ID != "Ash" else float("nan"),
+                         wt_frac_daf=float("nan") if inorganic else m / daf,
                          formula=str(dict(c.atoms)) if c.atoms else "inert", MW=c.MW,
-                         source=f"feedstock.yaml:feedstock_type.{ftype}.dry_composition (" + NV + "); formula: biorefineries/ATT/_chemicals.py"))
-    for e, v in tot.items():
+                         source=source + "; formula: biorefineries/ATT/_chemicals.py"))
+    for e, v in organic_inventory(feed)["element_mass_kg"].items():
         rows.append(dict(item=f"Ultimate analysis {e} (calculated)", wt_frac_dry=v / dry, wt_frac_daf=v / daf,
                          formula="", MW=float("nan"), source=CALC + " from pseudo-component formulas"))
     rows += [
@@ -1005,8 +1009,9 @@ def _feedstock(sys):
         dict(item="Available electrons (mmol e-/g daf)", wt_frac_dry=float("nan"),
              wt_frac_daf=U2._redox_balance_kmol_e_per_h["feed_organics"] / daf * 1e3, formula="4C+H-2O-3N",
              MW=float("nan"), source=CALC + " (ATTReactor redox bookkeeping)"),
-        dict(item="Proximate: volatile solids / total solids", wt_frac_dry=Y("feedstock.yaml", f"feedstock_type.{ftype}.vs_ts"),
-             wt_frac_daf=float("nan"), formula="", MW=float("nan"), source=f"feedstock.yaml:feedstock_type.{ftype}.vs_ts; not used"),
+        dict(item="Proximate reference: NLR volatile solids / total solids",
+             wt_frac_dry=Y("feedstock.yaml", f"feedstock_type.{ftype}.vs_ts"),
+             wt_frac_daf=float("nan"), formula="", MW=float("nan"), source="Historical NLR presscake assay"),
         dict(item="Proximate: fixed carbon", wt_frac_dry=float("nan"), wt_frac_daf=float("nan"), formula="", MW=float("nan"),
              source="Not available in the repository"),
     ]

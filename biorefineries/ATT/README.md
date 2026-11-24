@@ -22,7 +22,14 @@ Updated environmental reports: `python -m biorefineries.ATT.analyses.avoided_emi
 This regenerates the comprehensive report, S3 figures, CI tables and CH4 sensitivities in
 `results/avoided_emissions/` only. Main CI includes GCC avoided production; beach decomposition
 is a separate potential analysis. Original CI is retained; process/TEA/LCA calculations are unchanged.
-The standalone comprehensive-report and S3-figures commands also default to this folder.
+Run `python -m biorefineries.ATT.analyses.comprehensive_report` to generate
+`results/ATT_S1_S2_S3_Comprehensive_Report.html`, including the S3 Detailed Analysis tab.
+The report picks up the saved experimental comparison snapshot from
+`results/validation/experimental_parameters/baseline/snapshot.json` when present.
+Its companion files and the optional standalone S3 figure PDF go to `results/avoided_emissions/`.
+Generate `results/ATT_Model_Audit.xlsx` with
+`python -m biorefineries.ATT.analyses.model_audit` in the ATT environment with
+openpyxl installed. The workbook opens on the audit index and recalculates in Excel.
 Factors and diagnostic enabled switches are in `data/lca.yaml` under `lca.avoided_emissions`.
 Potential methane avoidance uses actual presscake dry solids and a factor derived
 from the published wet reference. Moisture converts reporting units; water alone
@@ -50,9 +57,9 @@ the stoichiometry. Trace metals and other impurities are not modeled.
 
 REE recovery (switch `ree_recovery=` in `scenarios.create(...)`, default ON; `ree_recovery=False` gives the process without it: `downstream.ree_recovery` in `data/att.yaml`): the washed char cake is
 leached with 0.1 M HCl (LC1), the REE are precipitated with oxalic acid (the leached char leaves as the residue product), and only the oxalate precipitate is
-roasted at 900 C (RO1) into the `ree_product` (60 % of the REE of the initial wastewater, 1.31 wt % REO, the rest mineral filler), which is sold on its REO content (`tea.yaml prices.REO`, default 35 USD/kg REO, an assumption), and the spent leachate goes
+roasted at 900 C (RO1) into the `ree_product` (60 % of incoming dry-presscake TREE, expressed as contained REO in a 1.31 wt % REO product), which is sold on its REO content (`tea.yaml prices.REO`, default 35 USD/kg REO, an assumption), and the spent leachate goes
 to the dissolver D1 (the surplus condensate is the leach water). The seaweed is assumed to carry 737 ppm TREE already: the AMD capture
-section (soak tank, screen, press) is NOT modeled or costed. S2 inherits it because it is the S1 process. `python -m biorefineries.ATT.analyses.ree_sensitivity` sweeps the REO grade of the product (up to the
+section is outside the model boundary. Both REE configurations carry the same TREE inventory inside 25 wt % total dry ash. S2 and S3 use the S1 process. `python -m biorefineries.ATT.analyses.ree_sensitivity` sweeps the REO grade of the product (up to the
 collaborators' 98 wt % case, with the REO mass unchanged) and the REO price for S1 and S2 (`ree_grade=` in `scenarios.create`).
 
 Economics (`data/tea.yaml`): both (dried) CaCO3 cakes are sold at 100 USD/t of CaCO3 (`caco3_sales`, an **optimistic,

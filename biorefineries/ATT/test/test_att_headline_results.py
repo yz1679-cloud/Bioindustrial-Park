@@ -34,26 +34,22 @@ class TestHeadlineResults(unittest.TestCase):
         close(self, self.industrial["used_average_kW"], 12536.38, 5e-3, "recovered heat")
 
     def test_s3_net_gwp(self):
-        # email: 7.356 kg CO2e/kg H2 (REE on)
-        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 8.3367, 0.15, "S3 GWP")
+        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 6.19297256, 0.08, "S3 GWP")
 
     def test_treatment_cost_per_tonne_wet_presscake(self):
-        # email, REE on: S1 31.52, S2 35.16, S3 24.78 USD/t wet
-        expected = {"S1": 32.854, "S2": 36.493, "S3": 26.114}
+        expected = {"S1": 30.972, "S2": 34.752, "S3": 24.232}
         rows = {r["scenario"]: r for r in self.rows if r["basis"] == "per_tonne_wet" and r["ree_enabled"]}
         for scenario, value in expected.items():
             close(self, rows[scenario]["net_treatment_cost_usd"], value, 0.08, scenario)
 
     def test_eroi(self):
-        # PDF: output 8.898 MJ/kg dry, EROI 0.345 (S1) and 0.608 (S3)
-        close(self, self.eroi["h2_output_MJ_per_kg_dry"], 8.89827857, 1e-6, "H2 energy output")
-        close(self, self.eroi["EROI_S1"], 0.3312, 0.10, "EROI S1")
-        close(self, self.eroi["EROI_S3"], 0.5654, 0.10, "EROI S3")
+        close(self, self.eroi["h2_output_MJ_per_kg_dry"], 9.82439118, 1e-6, "H2 energy output")
+        close(self, self.eroi["EROI_S1"], 0.372256, 0.10, "EROI S1")
+        close(self, self.eroi["EROI_S3"], 0.643634, 0.10, "EROI S3")
 
     def test_hydrogen_benchmarks(self):
-        # PDF, S3 treatment cost [USD/t dry feed] and GWP [kg CO2e/t dry feed] when the H2 replaces gray, blue and green H2:
-        # Gray -6.67 / -144, Blue -43.7 / +286, Green -340 / +501
-        expected = {"Gray": (-1.04, -71.4), "Blue": (-38.1, 358.7), "Green": (-334.7, 573.7)}
+        # S3 treatment cost and GWP per dry tonne with the benchmark displacement credits.
+        expected = {"Gray": (-20.56, -254.37), "Blue": (-61.50, 220.47), "Green": (-388.97, 457.90)}
         for name, (cost, gwp) in expected.items():
             self.assertAlmostEqual(self.benchmarks[name]["treatment_cost_USD_per_t"], cost, delta=10.0, msg=name)
             self.assertAlmostEqual(self.benchmarks[name]["treatment_GWP_kg_per_t"], gwp, delta=100.0, msg=name)

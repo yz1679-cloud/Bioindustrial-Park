@@ -100,7 +100,7 @@ capture section (soak tank, screen, press) is **not modeled or costed**.
 
 | Item | Value |
 |---|---|
-| REE basis | Wastewater 1.4 mg TREE/L at 2.5 g dry seaweed/L; REO/TREE factor 1.169; product REO = 60 % of the REE of the initial wastewater, capped by the oxalate stoichiometry (85 % of the REE of the char) |
+| REE basis | Incoming presscake contains 737 mg TREE/kg total dry feed. REE On recovers 60 % of that TREE with an oxide-equivalent factor of 1.169. Oxalic acid sufficiency is checked against the recovery |
 | Reagents | 31 wt % HCl (0.2 USD/kg) and oxalic acid (0.6 USD/kg), at the lab doses per g of char |
 | Product | Roasted oxalate precipitate with mineral filler from the char ash, sold on its REO content |
 | Equipment | LC1 (leach and oxalate tanks, filters); RO1 (roaster, only the precipitate) |
@@ -112,7 +112,7 @@ without a buyer and a grade that suits a refiner.
 
 **REO grade sensitivity (the collaborators' 98 wt % case).** If the seaweed is soaked in a concentrated REE solution, the
 product can reach 98 wt % REO (their 0.01 M Nd run gave 98.8 % Nd2O3). The sensitivity (`analyses/ree_sensitivity.py`)
-changes **only the grade**: the REO mass of the product stays (60 % of the REE of the dilute wastewater) and the mineral
+changes **only the grade**: contained REO follows the dry-presscake TREE recovery and the mineral
 filler that dilutes it shrinks; the grades swept are 1.31 (baseline), 5, 20, 50 and 98 wt %. A larger REE loading of the
 seaweed (more REO per kg of char) is **not** modeled. Whether a 98 % product would fetch more than the 35 USD/kg of the
 mixed concentrate is an assumption, which is why the price is swept.

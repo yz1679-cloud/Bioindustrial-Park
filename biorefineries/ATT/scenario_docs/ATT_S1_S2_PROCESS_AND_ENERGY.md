@@ -28,7 +28,7 @@ Companion documents:
 | Location | Land-based plant | Existing bulk carrier, retrofitted |
 | Process | ATT flowsheet below | **Identical** process, chemistry, capacity and yields |
 | Added layer | — | Marine waste-heat recovery (WHR) from the main engine; floating CAPEX and labor factors |
-| Inside the boundary | Presscake receipt → drying (D0) → ATT reactor (U2) → gas cooling, CO2 scrubbing (SCRUB/F3), drying, compression (U3K) → char split (RS1) → residue filtration (F1) → F1 washing (W1/F1R) → REE leach and oxalate precipitation (LC1) → roaster (RO1) → causticization (C1) → CaCO3 filtration (F2) → F2 washing (W2/F2R) → CaCO3 cake drying (D2, D3) → NaOH evaporation (EC1) and salt crystallizer (XL1) → recycle; wash-liquor and leachate recycles; purchased utilities; CaCO3 and REE sales; wastewater and solid disposal | Same, plus WHR equipment (economizer, recovery coolers, pumps) |
+| Inside the boundary | Presscake receipt and drying (D0) through ATT reaction (U2), gas cooling, CO2 scrubbing (SCRUB/F3), gas drying and compression (U3K). Residue processing includes char split (RS1), dissolution (D1), filtration (F1), washing (W1/F1R), HCl leaching (LC1), oxalate precipitation (LC2) and roasting (RO1). The alkali loop includes causticization (C1), CaCO3 filtration (F2), washing (W2/F2R), cake drying (D2, D3), NaOH evaporation (EC1) and salt crystallization (XL1). The boundary includes wash-liquor and leachate recycles, purchased utilities, CaCO3 and REE sales, and wastewater and solid disposal. | Same, plus WHR equipment (economizer, recovery coolers, pumps) |
 | Outside the boundary | Harvesting, collection, initial dewatering, transport, presscake production, vessel acquisition, propulsion fuel |
 
 S1 and S2 use the same simulated process. Their gas yields, H2 output and material flows are identical. S2
@@ -43,8 +43,8 @@ differs only in its accounting layers: WHR heat supply, floating CAPEX/labor fac
 | Moisture | 76.3 wt % | [LIT] NLR preprint, pressed solids, 23.7 % solids |
 | **Dry feed** | **5,029.17 kg/h** (120.70 t/d) | [ASSUMPTION] SaBRe S5 waste-lime scale, fixed |
 | Wet presscake | dry feed / (1 − moisture) | [DERIVED] |
-| Ash | 32.07 wt % of the dry feed; split into insoluble Ash minerals, NaCl, KCl and REO | [LIT] NLR preprint, pressed solids (15 psi); the split is an expectation from typical seaweed major elements, not a measurement [ASSUMPTION] |
-| **Dry ash-free (daf) feed** | dry feed × (1 − 0.3207) | [DERIVED], equal to the U2 internal value |
+| Ash | 25 wt % of total dry presscake, including insoluble Ash, NaCl, KCl and REO | Revised experimental brief for total ash. The existing split uses illustrative salt fractions and lumped insoluble minerals |
+| **Dry ash-free (daf) feed** | Organic mass of conditioned presscake before recycle mixing | [DERIVED] from the active dry composition. NLR organic component ratios are retained |
 | D0 outlet moisture | 50 wt % | [ASSUMPTION] workbook 261005; press + D0 design |
 
 ### 2.2 Experimental gas yields (Ni-CatATT, Sargassum:NaOH = 1:1)
@@ -104,7 +104,7 @@ daf basis.**
 
 Conditions of that statement (see the design-basis document): the yields were measured on Ni-soaked raw seaweed
 (ash 17.2 wt % dry) with an ex-situ Ni/ZrO2 catalyst and a steam co-feed. The model transfers them **per g daf** to
-presscake (ash 32.07 %) and does not model or cost the Ni impregnation, the catalyst or the lab steam co-feed.
+presscake (25 wt % dry ash). Ni impregnation, catalyst and lab steam co-feed are outside the modeled process.
 
 ## 3. Process chemistry and recycle (key inputs)
 
@@ -125,7 +125,7 @@ presscake (ash 32.07 %) and does not model or cost the Ni impregnation, the cata
 | CaCO3 cakes and ATT residue | Both dried CaCO3 cakes are sold at 100 USD/t of CaCO3; the leached char cake (30 wt % moisture) has a net price of 0 (assumed to be taken as a sorbent) | [ASSUMPTION] |
 | Ash split | Insoluble share 0.3838, NaCl 0.2377, KCl 0.3785 of the ash; the soluble salts dissolve with the Na2CO3 | [ASSUMPTION] illustrative major-element basis, not the collaborators' sample |
 | Salt crystallizer (XL1) | Removes 99 % of the NaCl and KCl from the EC1 concentrate (vessel 2 h + solids centrifuge); the cake keeps 10 wt % liquor; disposed at 0.04 USD/kg | [ASSUMPTION] preliminary, no solubility data |
-| REE recovery (LC1, RO1) | HCl 0.5 mmol/g char, 5 kg leach liquor/kg char, oxalic acid 0.042 mmol/g char (lab doses); product REO = 60 % of the REE of the initial wastewater (1.4 mg TREE/L at 2.5 g seaweed/L), capped by the oxalate stoichiometry (1.5 mol/mol REE); 1.31 wt % REO after the roast (900 °C, only the precipitate); the capture section is not modeled | [ASSUMPTION] / [EXP] lab doses |
+| REE recovery (LC1, LC2, RO1) | HCl 0.5 mmol/g char, 5 kg leach liquor/kg char, and oxalic acid 0.042 mmol/g char. REE On recovers 60 % of incoming dry-presscake TREE at 737 mg/kg dry. Contained REO = recovered TREE × 1.169. The existing oxalate dose is checked for sufficiency. The roasted precipitate at 900 °C yields a 1.31 wt % REO product | Revised experimental brief and existing process assumptions |
 
 ## 4. Material balance (S1 = S2)
 
@@ -154,9 +154,23 @@ maximum with the Ca(OH)2 and inert minerals retained; the F1 wash lowers the sod
 sodium (mostly Na2CO3) is causticized in C1. The experimental ≈ 97 % purity (workbook sheet 2, 20 mL water + 5 g Na2CO3 +
 3.49 g Ca(OH)2) is a different, clean lab system. The model purity is calculated, never forced.
 
-**REE leach.** The leach liquor is 5 kg per kg of char solids; the HCl is neutralized by the Na2CO3 and NaOH of the cake
-liquor (the CO2 is vented). The oxalate precipitate is roasted; the leached char and its unrecovered REO leave as the
-residue.
+**D1 dissolution tank.** BioSTEAM's conventional stainless-steel MixTank uses its default 1 h residence time, 80% working
+fraction and 0.0985 kW per m³ of total tank volume. The residence time is a preliminary sizing assumption. Dissolution
+kinetics, solids suspension and service-specific stainless-steel grade selection are outside the sizing basis.
+
+**REE leaching and precipitation.** LC1 receives the washed char, HCl solution, recovered condensate and makeup water.
+Carbonate and NaOH in the cake liquor neutralize the HCl, and fresh NaOH consumes the remainder. LC1 vents the carbonate
+CO2 and sends the neutralized slurry to LC2 with the combined leach and oxalic-solution water already in the liquor.
+LC2 receives the fresh oxalic acid. It allocates REO and Ash to the oxalate cake for RO1, retains the remaining REO in
+the char cake and returns spent liquor to D1. The existing allocation and pressure-filter cost and power proxies represent
+the cake separations. The model uses the specified recovery and lumps mineral filler into Ash.
+
+LC1 and LC2 use the existing 1 h and 0.5 h residence times, the BioSTEAM 80% working fraction and 0.0985 kW per m³
+agitation basis. They are sized on the complete condensed slurry. The screening material is rubber-lined carbon steel for
+the chloride-bearing acid service. The conventional tank correlation uses the 1.48 lined-steel material factor from
+BioSTEAM's atmospheric crystallizer model as a costing proxy. Lining selection for the actual liquor, solids abrasion
+and agitator service remains a detailed design item. The stages each use an isothermal utility proxy with the existing
+water-based HXN method. [Blair Rubber chemical resistance table](https://blairrubber.com/pdf/chemical-resistance-table.pdf)
 
 **Balance checks.** The model checks, and the tests enforce:
 - U2 C, H, O and electron closure and the U2 mass error (`test_att_s1_parameters.py`);
@@ -177,9 +191,9 @@ The model reports, per kg of dry feed and in kW:
   fuel (LHV, burner efficiency 0.90);
 - the LP-steam gross demand, by unit: EC1 (evaporates the NaOH liquor), D0, D2 and D3 (dryers), C1, U3D (dryer
   regeneration);
-- the LP steam recovered by the heat-exchanger network (HXN), which matches 11 exchangers: D0, D2, D3, C1, EC1
-  (evaporator, condenser), U3HX, the U3K intercooler, the U3D regeneration heater and cooler and the scrubber cooler. U2,
-  RC1 and the REE roaster RO1 are not matched;
+- the LP steam recovered by the heat-exchanger network (HXN), which can match the dryers, C1 and EC1 exchangers,
+  gas-side exchangers and the LC1/LC2 utility proxies. The WHR ledger uses post-HXN steam duties. U2, RC1 and RO1
+  are outside the HXN;
 - the LP steam purchased, and the boiler natural gas for it (LHV, boiler efficiency 0.80);
 - the roaster RO1 natural gas (heater duty), counted with the U2 gas in the LCA;
 - the external heating before WHR (U2 plus purchased steam), which is the basis of the S2 reduction;
@@ -189,7 +203,7 @@ The model reports, per kg of dry feed and in kW:
 
 **[DERIVED] Energy intensity.** Total natural-gas fuel (U2 plus boiler) per kg H2 and the LHV of the H2 product are derived
 from these. Drying (D0, D2 and D3) and the NaOH evaporation (EC1) dominate the steam demand; U2 dominates the direct fuel.
-The REE chain adds little energy (the power of LC1 and RO1 and the gas of RO1).
+The REE chain uses electricity at LC1, LC2 and RO1, process heating or cooling at the tanks, and natural gas at RO1.
 
 ## 6. S2 marine waste-heat recovery (75 % MCR reference)
 

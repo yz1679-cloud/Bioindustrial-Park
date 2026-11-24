@@ -15,13 +15,12 @@ from chemicals.elements import periodic_table
 
 from biorefineries.ATT.analyses import inventory, lca
 from biorefineries.ATT.analyses.paths import ATT_ROOT, output_dir
-from biorefineries.ATT.units._att import _SARGASSUM_DRY_IDS
+from biorefineries.ATT.units._att import _SARGASSUM_ASH_IDS, _SARGASSUM_DRY_IDS
 
 __all__ = ('gcc_production_emissions', 'organic_inventory', 'boyle_coefficients',
            'decomposition_emissions', 'calculate_avoided_emissions', 'scenario_rows', 'generate')
 
 _ELEMENTS = ('C', 'H', 'O', 'N', 'S')
-_INORGANIC_IDS = frozenset(('Ash', 'NaCl', 'KCl', 'REO'))
 _PARAMETERS = ('anaerobic_fraction', 'anaerobic_biodegradability',
                'aerobic_mineralization', 'methane_realization')
 
@@ -48,7 +47,7 @@ def organic_inventory(feed):
     atoms = dict.fromkeys(_ELEMENTS, 0.)
     organics = 0.
     for ID in _SARGASSUM_DRY_IDS:
-        if ID in _INORGANIC_IDS:
+        if ID in _SARGASSUM_ASH_IDS:
             continue
         mass = float(feed.imass[ID])
         if mass == 0.:
@@ -298,7 +297,7 @@ def _reo_method_text():
             f'Reference product: {r["reference_product"]}. Boundary: {r["boundary"]}. {r["limitation"]}')
 
 
-def report_section(data):
+def report_section(data, sensitivity_image):
     """Portable optional-indicator tables, including physical gas accounting."""
     from html import escape
     potential = reference_rows(data, 'potential')
@@ -308,7 +307,7 @@ def report_section(data):
              'Beach decomposition is excluded from Net GWP100 and baseline ATT LCA.</p>',
              '<p>'+escape(_method_text())+'</p>',
              '<p>'+escape(_reo_method_text())+'</p>',
-             '<p><a href="ATT_S3_Figures.pdf">S3 figures</a> | '
+             '<p><button class="text-button" data-open-tab="S3-detail">S3 figures</button> | '
              '<a href="avoided_emissions_report.md">Equations, inputs and limitations</a> | '
              '<a href="avoided_emissions_sensitivity.csv">One-at-a-time sensitivity data</a></p>']
     for basis, unit in BASIS_LABELS.items():
@@ -333,12 +332,12 @@ def report_section(data):
             parts.append(f'<tr><td>{r["scenario"]}</td><td>{"On" if r["ree_enabled"] else "Off"}</td>{values}</tr>')
     parts += ['</table><p>Independent one-at-a-time sensitivities vary anaerobic allocation, anaerobic biodegradability, '
               'aerobic mineralization and atmospheric methane realization. Each holds the remaining inputs fixed.</p>',
-              '<img src="potential_decomposition_sensitivity.png" alt="Four independent decomposition sensitivities: methane climate impact and physical biogenic CO2" style="width:100%">',
+              f'<img src="data:image/png;base64,{sensitivity_image}" alt="Four independent decomposition sensitivities: methane climate impact and physical biogenic CO2" style="width:100%">',
               '<p>'+escape(d['limitation'].replace('original CI', 'GWP100 before GCC/REO displacement'))+'</p></section>']
     return '<div class="wrap">'+'\n'.join(parts)+'</div>'
 
 
-def _write_outputs(out, data):
+def _write_outputs(out, data, *, include_pdf=True):
     from biorefineries.ATT.analyses.comprehensive_report import _save_csv
     payload = data['avoided_emissions']
     rows = payload['rows']
@@ -439,7 +438,7 @@ def _write_outputs(out, data):
               'python -m biorefineries.ATT.analyses.comprehensive_report',
               'python -m biorefineries.ATT.analyses.s3_figures', '```', '']
     (out/'avoided_emissions_report.md').write_text('\n'.join(lines), encoding='utf-8')
-    _figure(out, main, potential)
+    _figure(out, main, potential, include_pdf=include_pdf)
     from matplotlib import pyplot as plt
     fig = plt.figure(figsize=(13, 8.5))
     fig.suptitle('One-at-a-time decomposition sensitivities | S3 REE On', fontsize=16, y=.96)
@@ -447,7 +446,8 @@ def _write_outputs(out, data):
     draw_decomposition_sensitivity(fig, sensitivity)
     fig.text(.09,.06,'Aerobic reference assumes transfer of anaerobic BI; no independent aerobic validation. Biogenic CO2 formation receives no climate credit.',fontsize=8)
     fig.savefig(out/'potential_decomposition_sensitivity.png', dpi=180)
-    fig.savefig(out/'potential_decomposition_sensitivity.pdf')
+    if include_pdf:
+        fig.savefig(out/'potential_decomposition_sensitivity.pdf')
     plt.close(fig)
 
 
@@ -482,7 +482,7 @@ def draw_decomposition_sensitivity(fig, rows):
             ax.legend(lines, [line.get_label() for line in lines], fontsize=7, loc='upper center', bbox_to_anchor=(.5,1.28))
 
 
-def _figure(out, rows, potential):
+def _figure(out, rows, potential, *, include_pdf=True):
     import matplotlib
     matplotlib.use('Agg')
     from matplotlib import pyplot as plt
@@ -506,7 +506,8 @@ def _figure(out, rows, potential):
              'GCC, potential REO displacement and existing storage are included once in both versions. Historical IPCC and Bueno indicators are excluded.\n'
              f'REO screening: {selected[0]["reo_emission_factor"]:g} kg CO₂e/kg contained REO, substitution {selected[0]["reo_substitution_fraction"]:g} (Wan et al. 2022); upgrading unresolved.', fontsize=8.5)
     fig.savefig(out/'avoided_emissions_ci.png', dpi=180)
-    fig.savefig(out/'avoided_emissions_ci.pdf')
+    if include_pdf:
+        fig.savefig(out/'avoided_emissions_ci.pdf')
     plt.close(fig)
 
 
@@ -515,9 +516,8 @@ def generate():
     from biorefineries.ATT.analyses import comprehensive_report
     out = output_dir('avoided_emissions', root=ATT_ROOT/'results').resolve()
     out.mkdir(parents=True, exist_ok=True)
-    data = comprehensive_report.collect(include_avoided_emissions=True)
-    comprehensive_report.write_report(out, data)
-    _write_outputs(out, data)
+    data = comprehensive_report.collect_release()
+    comprehensive_report.write_report(out, data, supplemental_pdf=True)
     from biorefineries.ATT.analyses.s3_figures import generate as s3_generate
     s3_generate(out=out, data=data)
     return out

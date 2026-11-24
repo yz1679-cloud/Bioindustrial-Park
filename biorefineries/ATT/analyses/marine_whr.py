@@ -149,6 +149,7 @@ def s1_heat_sinks(sys, cfg=None):
     units = {u.ID: u for u in sys.units}
     hxn = next(f for f in sys.facilities if isinstance(f, bst.HeatExchangerNetwork))
     residual = {}     # aux exchanger id -> (residual fraction of its duty, T_in K, T_out K, HXN-recovered kJ/h)
+    steam_residual_fraction = {}  # utility identity for HXN heaters outside the WHR eligibility list
     for slc in hxn.stream_life_cycles:
         orig = hxn.original_heat_exchangers[slc.index]
         if orig.Q <= 0.0:
@@ -161,7 +162,10 @@ def s1_heat_sinks(sys, cfg=None):
         res = sum(hu.duty for u in utils for hu in u.heat_utilities
                   if hu.agent is not None and "steam" in hu.agent.ID and hu.duty > 0)
         T_in = min(u.ins[0].T for u in utils) if utils else orig.outs[0].T
-        residual[id(orig)] = (res / orig.Q, T_in, orig.outs[0].T, orig.Q - res)
+        fraction = res / orig.Q
+        residual[id(orig)] = (fraction, T_in, orig.outs[0].T, orig.Q - res)
+        for hu in _heating_hus(orig):
+            steam_residual_fraction[id(hu)] = fraction
     rows = []
     for ID in cfg["sinks"]["steam_units"]:
         u = units.get(ID)
@@ -209,8 +213,10 @@ def s1_heat_sinks(sys, cfg=None):
         if u.ID in listed or u in sys.facilities:     # the HXN's utility changes are already in the residuals
             continue
         for hu in (hu for hu in u.heat_utilities if hu.agent is not None and hu.duty > 0):
-            rows.append(dict(unit=u.ID, utility=hu.agent.ID, eligible=False, purchased_before_hxn_kW=hu.duty / 3600.0,
-                             hxn_recovered_kW=0.0, purchased_kW=hu.duty / 3600.0, T_in_C=float("nan"),
+            before_hxn = hu.duty / 3600.0
+            purchased = before_hxn * steam_residual_fraction.get(id(hu), 1.0)
+            rows.append(dict(unit=u.ID, utility=hu.agent.ID, eligible=False, purchased_before_hxn_kW=before_hxn,
+                             hxn_recovered_kW=before_hxn - purchased, purchased_kW=purchased, T_in_C=float("nan"),
                              T_out_C=float("nan"), usd_per_kWh=hu.cost / hu.duty * 3600.0, note="not configured as a sink"))
     return rows
 

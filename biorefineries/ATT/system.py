@@ -27,12 +27,13 @@ from biorefineries.ATT.units._att import (
     ATTResidueSplit,
     ATTSaltCrystallizer,
     ATTReeLeach,
+    ATTReePrecipitation,
     ATTReeRoaster,
     aqueous_naoh_enthalpy_correction_kJph,
     _SARGASSUM_DRY_IDS,
 )
 
-__all__ = ("create_att_system", "get_att_press_retention", "get_att_reference_dry_feed_kgph")
+__all__ = ("create_att_system", "get_att_feed_dry_composition", "get_att_press_retention", "get_att_reference_dry_feed_kgph")
 
 _ATT_DATA = load_assumptions("att.yaml")["att"]
 _FEEDSTOCK_DATA = load_assumptions("feedstock.yaml")
@@ -48,6 +49,17 @@ if "heat_recovery" not in _ATT_DATA:
     )
 _ATT_HEAT_RECOVERY = _ATT_DATA["heat_recovery"]
 _COST_YEAR = load_assumptions("tea.yaml")["cost_year"]
+
+
+def get_att_feed_dry_composition(ash_fraction=None):
+    """Apply the ATT presscake ash assay to the NLR organic component ratios."""
+    if ash_fraction is None:
+        ash_fraction = float(_ATT_FEED_PREP["presscake_ash_wt_frac_dry"])
+    if not 0.0 <= ash_fraction < 1.0:
+        raise ValueError("ATT presscake dry ash fraction must be in [0, 1)")
+    source = _FEEDSTOCK_DATA["feedstock_type"][_ATT_FEED_PREP["presscake_feedstock_type"]]["dry_composition"]
+    scale = (1.0 - ash_fraction) / sum(value for ID, value in source.items() if ID != "Ash")
+    return {ID: ash_fraction if ID == "Ash" else value * scale for ID, value in source.items()}
 
 
 def get_att_press_retention():
@@ -99,7 +111,7 @@ def create_att_system(
         naoh_kg_per_kg_dry x the dry Sargassum reaching M1.
     ree_recovery : bool or None
         REE recovery from the char (att.yaml downstream.ree_recovery): the washed char cake is leached with HCl (LC1), the REE
-        are precipitated with oxalic acid, the leached char and the oxalate are roasted (RO1) into the REE product (sold on its
+        are precipitated with oxalic acid (LC2), the oxalate is roasted (RO1) into the REE product (sold on its
         REO content) and the spent leachate is recycled to the dissolver D1. The seaweed is assumed to carry the REE already
         (att.yaml seaweed_TREE_ppm); the AMD capture section (soak, screen, press) is NOT modeled. Needs the char yield.
         None uses att.yaml downstream.ree_recovery.enabled (default true).
@@ -150,11 +162,8 @@ def create_att_system(
     att_case_data = _ATT["cases"][_ATT["baseline_case"]]
 
     # --------------------------------------------------------------
-    # Raw Sargassum feed - use the default SaBRe composition.
-    #
-    # Do not override moisture or ash with ATT-specific values here.
-    # dry_sargassum_kgph is retained only as a convenient dry-solids
-    # scaling basis.
+    # The ATT presscake ash assay sets the dry ash fraction. The NLR
+    # presscake supplies moisture and the relative organic composition.
     # --------------------------------------------------------------
     feed_params = get_feedstock_type_params(
         _FEEDSTOCK_DATA,
@@ -170,7 +179,9 @@ def create_att_system(
         / (1.0 - raw_moisture_frac)
     )
 
-    if feedstock_dry_composition is not None:
+    if feedstock_dry_composition is None:
+        composition = get_att_feed_dry_composition()
+    else:
         composition = dict(feedstock_dry_composition)
         if (set(composition) != set(feed_params["dry_composition"])
                 or any(not 0.0 <= float(x) <= 1.0 for x in composition.values())
@@ -179,8 +190,7 @@ def create_att_system(
     raw_feed = make_sargassum_feed(
         fresh_feed_kgph=fresh_feed_kgph,
         moisture_frac=raw_moisture_frac,
-        dry_composition=(feed_params["dry_composition"] if feedstock_dry_composition is None
-                         else feedstock_dry_composition),
+        dry_composition=composition,
     )
 
     raw_feed.ID = "att_sargassum_feed"
@@ -206,10 +216,14 @@ def create_att_system(
             raise KeyError(f"unknown ree_recovery parameter {k!r}")
         ree_cfg[k] = v
     use_ree = (bool(ree_cfg.get("enabled", False)) if ree_recovery is None else bool(ree_recovery))
-    if use_ree:       # the REE of the seaweed, carved out of its insoluble minerals
-        reo_kgph = float(ree_cfg["seaweed_TREE_ppm"]) * 1e-6 * float(ree_cfg["REO_per_TREE"]) * dry_sargassum_kgph
-        raw_feed.imass["REO"] = reo_kgph
-        raw_feed.imass["Ash"] = float(raw_feed.imass["Ash"]) - reo_kgph
+    # Both cases receive the same presscake. Express its TREE as oxide
+    # equivalent within the insoluble ash, and switch only recovery on/off.
+    tree_kgph = dry_sargassum_kgph * float(ree_cfg["seaweed_TREE_ppm"]) * 1e-6
+    reo_kgph = tree_kgph * float(ree_cfg["REO_per_TREE"])
+    if not 0.0 <= reo_kgph <= float(raw_feed.imass["Ash"]):
+        raise ValueError("Presscake REO must fit within its insoluble ash")
+    raw_feed.imass["REO"] = reo_kgph
+    raw_feed.imass["Ash"] -= reo_kgph
 
     # --------------------------------------------------------------
     # D0 - Thermal drying before ATT.
@@ -377,6 +391,7 @@ def create_att_system(
             "att_gas",
             "att_residue",
         ),
+        sargassum_feed=D0.outs[0],
     )
 
     # --------------------------------------------------------------
@@ -696,13 +711,11 @@ def create_att_system(
 
         @SZ.add_specification(run=True)
         def send_surplus_to_leach():
-            cake = F1R.outs[0]          # the cake of the previous iteration (defined below)
-            solids = sum(float(cake.imass[c.ID]) for c in cake.chemicals if c.ID not in ("Water", "Na2CO3", "NaOH", "NaCl", "KCl"))
-            demand_kgph = LC1.water_demand_kgph(solids)
+            demand_kgph = LC1.water_demand_kgph()     # uses the cake of the previous iteration
             surplus_kgph = float(SZ.ins[0].F_mass)
             SZ.split = min(1.0, demand_kgph / surplus_kgph) if surplus_kgph > 0.0 else 0.0
 
-    D1 = bst.Mixer(
+    D1 = bst.MixTank(
         "D1",
         ins=(
             RS1 - 0,
@@ -712,6 +725,7 @@ def create_att_system(
             *([spent_leachate] if spent_leachate is not None else []),
         ),
         outs=("dissolved_att_slurry",),
+        tau=float(_ATT_DOWNSTREAM["dissolution_tau_h"]),
     )
 
     @D1.add_specification(run=True)
@@ -917,23 +931,30 @@ def create_att_system(
     MC = bst.Mixer("MC", ins=(F1 - 1, F1R - 1), outs=("carbonate_solution",))
     carbonate_solution = MC - 0
 
-    # LC1 / RO1 - REE recovery from the washed char cake (att.yaml downstream.ree_recovery): HCl leach and oxalate precipitation, then
-    # the roast of the leached char and the oxalate into the REE product; the spent leachate goes to the dissolver D1.
-    LC1 = RO1 = None
+    # LC1 leaches the washed char, LC2 precipitates the oxalate and RO1 roasts it.
+    # The spent liquor returns from LC2 to D1.
+    LC1 = LC2 = RO1 = None
     if use_ree:
         att_char_unleached = F1R.outs[0]
-        att_char_unleached.ID = "att_char_unleached"          # internal; the leached char leaves LC1 as att_char (the residue product)
-        keys = ("hcl_mol_per_kg_char", "leach_liquor_kg_per_kg_char", "oxalic_mol_per_kg_char", "oxalate_solution_kg_per_kg_char",
-                "cake_moisture_wt_frac", "leach_tau_h", "oxalate_tau_h", "wastewater_TREE_mg_per_L", "seaweed_dose_g_per_L",
-                "overall_recovery", "product_REO_wt_frac", "REO_per_TREE", "REE_molar_mass", "oxalate_per_REE",
-                "scale_reagents_with_REE", "hcl_mol_per_mol_REE", "reagent_excess", "precipitate_wash_efficiency")
+        att_char_unleached.ID = "att_char_unleached"
+        shared = ("cake_moisture_wt_frac", "REO_per_TREE", "REE_molar_mass", "scale_reagents_with_REE", "reagent_excess")
+        leach = ("hcl_mol_per_kg_char", "leach_liquor_kg_per_kg_char", "leach_tau_h", "hcl_mol_per_mol_REE")
+        precipitation = ("oxalic_mol_per_kg_char", "oxalate_solution_kg_per_kg_char", "oxalate_tau_h",
+                         "overall_recovery", "product_REO_wt_frac",
+                         "oxalate_per_REE", "precipitate_wash_efficiency")
         LC1 = ATTReeLeach(
-            "LC1", ins=(att_char_unleached, bst.Stream("fresh_hcl"), bst.Stream("fresh_oxalic_acid"), bst.Stream("leach_water"),
-                        bst.Stream("leachate_naoh"), condensate_to_leach),
-            outs=("roaster_feed", spent_leachate, "att_char", "leach_co2"),
-            dry_feed_kgph=lambda: sum(float(D0.outs[0].imass[ID]) for ID in _SARGASSUM_DRY_IDS), **{k: float(ree_cfg[k]) for k in keys})
+            "LC1", ins=(att_char_unleached, bst.Stream("fresh_hcl"), bst.Stream("leach_water"), bst.Stream("leachate_naoh"),
+                        condensate_to_leach),
+            outs=("ree_leached_slurry", "leach_co2"),
+            oxalate_water_demand=lambda cake, solids: LC2.oxalate_water_demand_kgph(cake, solids),
+            **{k: float(ree_cfg[k]) for k in shared + leach})
+        LC2 = ATTReePrecipitation(
+            "LC2", ins=(LC1 - 0, bst.Stream("fresh_oxalic_acid")),
+            outs=("roaster_feed", spent_leachate, "att_char"),
+            sargassum_feed=raw_feed,
+            **{k: float(ree_cfg[k]) for k in shared + precipitation})
         RO1 = ATTReeRoaster(
-            "RO1", ins=(LC1 - 0, bst.Stream("roaster_air")), outs=("ree_product", "roaster_exhaust"),
+            "RO1", ins=(LC2 - 0, bst.Stream("roaster_air")), outs=("ree_product", "roaster_exhaust"),
             temperature_K=float(ree_cfg["roaster_temperature_K"]), excess_air=float(ree_cfg["roaster_excess_air"]),
             heat_loss_fraction=float(ree_cfg["roaster_heat_loss_fraction"]), area_m2_per_t_per_day=float(ree_cfg["roaster_area_m2_per_t_per_day"]),
             refractory_factor=float(ree_cfg["roaster_refractory_factor"]))
@@ -1179,7 +1200,7 @@ def create_att_system(
         W1,
         F1R,
         MC,
-        *([LC1, RO1] if LC1 is not None else []),
+        *([LC1, LC2, RO1] if LC1 is not None else []),
         C1,
         F2,
         W2,

@@ -2,7 +2,8 @@
 # Baseline: ATT Scenario 1 (analyses/scenarios.py, "att_s1"), started from
 # SaBRe Scenario 5 (biorefineries/sabre, branch sabre at 17c75376).
 # Baseline process case: Ni-CatATT_1to1 (reactor.cases).
-# Raw Sargassum composition/moisture/ash are called from feedstock.yaml (ATT copy).
+# Presscake moisture and relative organic composition come from feedstock.yaml.
+# ATT presscake ash is specified in feed_preparation below.
 #
 # U2 basis: C/H/O/N/S/Na closure with the measured gas yields held fixed; the
 # organic carbon not in the gases or the carbonate goes to a lumped residual
@@ -68,7 +69,7 @@ att:
       reactor.heat_loss_fraction, downstream.heat_loss_fraction: "Kept from 261005, energy-analysis sheet B20 (5 %; cited there as Gracia-Monforte et al. 2026); not in 261023."
       reactor.energy_basis.feed_HHV, feed_energy_reference: "Workbook, energy-analysis sheet B7 (16.9 MJ/kg daf; literature range 15.7-19.5, D7). Not a measured HHV of the SaBRe feed."
       reactor.energy_basis.sensitivity_feed_HHV_MJ_per_kg_daf.primary_composition_consistent: "Thornton / Channiwala-Parikh correlations on the model daf composition."
-      feed_preparation: "Moisture target 50 wt % from workbook B12 (assumed); press to 75 wt % plus thermal dryer D0 is the user-confirmed process design of 2026-10-09. Feedstock composition, ash and moisture come from feedstock.yaml (SaBRe database), not from the workbook."
+      feed_preparation: "Moisture and relative organic component composition are from the NLR presscake in feedstock.yaml. The revised experimental brief specifies 25 wt % ash on total dry presscake. D0 retains the 50 wt % moisture target."
       feed_preparation.dryer.equipment_specific_energy_MJ_per_kg_water: "Danish Energy Agency (1998), tabulated by DryingMate A/S (Teknologisk Institut)."
       gas_treatment: "Provisional engineering assumptions (condenser, dryer, PSA, compressor); not collaborator-confirmed."
       downstream.dissolution_water_kg_per_kg_Na2CO3, causticization_conversion, lime_equiv: "Workbook 261023, energy-analysis sheet B18 (3), B17 (88 %), B16 (1.1) ('commercial causticizing'). Sheet 2 A25 reports an experimental conversion of 88.3 % (5 g Na2CO3 + 3.49 g Ca(OH)2, i.e. ~1.0 mol/mol, in 20 mL water); the model uses 88 %."
@@ -88,16 +89,16 @@ att:
   basis_discrepancies:
     ash_and_moisture:
       workbook: "Ash 17.2 wt% dry (B6); moisture as harvested 85 wt% (B5); Sargassum moisture content 75 % (B12)"
-      model_value: "feedstock.yaml nlr_pressed (presscake of ATT Scenario 1): ash 32.07 wt% dry (daf/dry 0.6793), moisture 76.3 wt%; D0 dries it to 50 wt% before U2"
-      decision: "User decision 2026-10-31: keep the SaBRe Scenario 5 presscake composition and D0 for the first ATT baseline; ash 17.2 % and 75 % U2-inlet moisture are left for sensitivity analysis."
-      impact: "Gas yields are transferred per g daf (54.15 mmol H2/g daf x 0.6793 = 36.78 mmol/g dry); with the workbook ash it would be 44.84 mmol/g dry."
+      model_value: "ATT presscake: ash 25 wt% dry, moisture 76.3 wt%; D0 dries it to 50 wt% before U2."
+      decision: "Use the revised experimental ash and preserve the NLR relative organic composition and moisture."
+      impact: "U2 converts DAF yields using the organic fraction of the conditioned presscake."
     feed_dewatering:
       workbook: "261023 B12: Sargassum moisture content 75 % (no source; 261005 had 50 % 'assumed (mechanical dewatering)'). It is not stated whether this is the presscake or the reactor inlet."
       model_value: "Presscake (76.3 wt%) dried in D0 to 50 wt% (wet basis); no press in the ATT plant"
       decision: "Kept from SaBRe Scenario 5 (user decision 2026-10-31)."
     naoh_loading:
       workbook: "261023 B14 'NaOH : seaweed = 1 g/g'; experimental denominator confirmed by user 2026-11-06 as total dry seaweed, not DAF."
-      model_value: "Gross NaOH = 1.0 kg / kg DRY Sargassum (reactor.cases.Ni-CatATT_1to1.naoh_kg_per_kg_dry), i.e. 1.4721 kg/kg daf at the model ash; SaBRe Scenario 5 used 1.0 kg/kg daf (0.6793 kg/kg dry)."
+      model_value: "Gross NaOH = 1.0 kg / kg total dry Sargassum (reactor.cases.Ni-CatATT_1to1.naoh_kg_per_kg_dry)."
       decision: "Confirmed experimental dry basis 2026-11-06. Gross = recycled + fresh NaOH; fresh NaOH = gross - NaOH in the recycle liquor."
     ec1_concentration_target:
       workbook: "'Water left in recovered NaOH' = 50 wt% (a water fraction)"
@@ -115,6 +116,22 @@ att:
       wet_feed_tonnes_per_year: 3000000
     feedstock_type: nlr_fresh
     presscake_feedstock_type: nlr_pressed
+    presscake_ash_wt_frac_dry: 0.25  # Revised experimental brief, kg ash/kg total dry presscake
+    presscake_ash_wt_frac_dry_source: "User-provided revised experimental parameters"
+    # Assay evidence for composition reconciliation only. The listed DAF
+    # element values sum to 99.98 wt% at the supplied precision.
+    organic_element_assay_wt_pct_daf:
+      C: 45.12
+      H: 5.30
+      N: 1.13
+      S: 3.32
+      O: 45.11
+    # ICP of raw Sargassum, before pressing. Concentrations are per total dry mass.
+    raw_ash_cation_assay_wt_pct_dry:
+      Ca: 3.63
+      K: 5.14
+      Na: 2.43
+      Mg: 1.12
     # Dewatering to the 15 psi screw-press result of the preprint (23.7 % solids) is done by the biostimulant plant; D0
     # thermal drying to 50 wt% moisture before U2 is required: the press reaches only 73-76 % moisture, not
     # 50 % (preprint Table 2); the preprint's own TEA assumes 20 % solids.
@@ -126,10 +143,9 @@ att:
     # Split of the seaweed ash of the presscake (user decision 2026-11-03). Basis: ILLUSTRATIVE typical major-element contents of
     # seaweed that the user shared (median of 14 samples, mg/kg dw: K 70,446; Na 33,166; Ca 40,690; Mg 8,610; P 748; S about 15,000;
     # NOT the collaborators' own sample, so the split is an expectation, not a measurement), scaled to the
-    # ash of the presscake (nlr_pressed, 32.07 wt % dry). Insoluble: Ca as CaCO3, Mg as Mg(OH)2 and traces of Al, Fe, Si, Ti
-    # (619 kg/h at 5,029 kg dry/h); they stay in the char. Soluble: all K and Na as KCl and NaCl (the Cl content of the seaweed
-    # is NOT measured; chloride is assumed to be the counter-anion) and dissolve with the Na2CO3. S (about 1.5 wt %), P, Si, Al
-    # and Fe as soluble species are not modeled. The shares are of the ash mass; the feed atoms follow the species.
+    # configured presscake ash. The insoluble share is atomless lumped Ash,
+    # including the separately carried REO equivalent. NaCl and KCl are existing
+    # proxy species for soluble Na and K. The shares are of total ash mass.
     ash_split:
       insoluble_share_of_ash: 0.3838
       NaCl_share_of_ash: 0.2377
@@ -178,7 +194,7 @@ att:
         # Measured gas yields of the Ni-CatATT run at SW:NaOH = 1:1 (workbook
         # 261023, sheet '1. Gas Yield (Ni-ATT)', row 5; see data_sources). Units:
         # mmol per g DRY ASH-FREE seaweed; U2 multiplies them by the daf flow of
-        # its own feed (model ash, feedstock.yaml), so they are NOT converted to
+        # the conditioned presscake, so they are NOT converted to
         # a dry basis here. Dry, N2-free H2 fraction of the four gases: 54.15 /
         # 55.52 = 97.53 mol%.
         gas_yield_mmol_per_g_daf:
@@ -186,11 +202,11 @@ att:
           CH4: 0.60
           CO: 0.00
           CO2: 0.77
-        gas_yield_basis: "Measured (Ni-soaked Sargassum, 0.25 g seaweed + 0.25 g NaOH, 500 C, 1 h, ex-situ 10 wt % Ni/ZrO2); mmol per g daf of the experimental seaweed (workbook ash 17.2 wt % dry). Transferred per g daf to the model presscake (ash 32.07 wt % dry): a modeling assumption."
+        gas_yield_basis: "Measured (Ni-soaked Sargassum, 0.25 g seaweed + 0.25 g NaOH, 500 C, 1 h, ex-situ 10 wt % Ni/ZrO2); mmol per g DAF. Applied to the configured presscake DAF mass."
         # Gross NaOH fed to U2 (recycled + fresh) per kg DRY Sargassum (all
         # non-water feedstock solids leaving D0, ash included).
         naoh_kg_per_kg_dry: 1.0
-        naoh_loading_basis: "Experiment confirmed by user 2026-11-06: NaOH : Sargassum (total dry weight) = 1 : 1 (gross NaOH incl. the recycled NaOH). SaBRe Scenario 5 used 1 kg/kg daf (= 0.6793 kg/kg dry)."
+        naoh_loading_basis: "Experiment confirmed by user 2026-11-06: NaOH : Sargassum (total dry weight) = 1 : 1 (gross NaOH incl. the recycled NaOH)."
         ignored_reported_gas_yields_mmol_per_g_daf: {}
     material_balance:
       # Workbook 261023 B15, retained: all NaOH is converted to Na2CO3 in U2.
@@ -328,6 +344,7 @@ att:
   downstream:
     # Dissolution before F1.
     dissolution_water_kg_per_kg_Na2CO3: 3.0
+    dissolution_tau_h: 1.0  # BioSTEAM MixTank default; preliminary sizing, no change to dissolution chemistry
 
     # C1 causticization: single-pass conversion of the Na2CO3 entering C1
     # (Na2CO3 + Ca(OH)2 -> 2 NaOH + CaCO3). Workbook 261023 B17: 88 %
@@ -395,20 +412,15 @@ att:
     # the washed char cake is leached with 0.1 M HCl, the REE are precipitated with oxalic acid, only the oxalate precipitate is roasted
     # at 900 C and the REE product is sold on its REO content; the leached char is the residue product (price tea.yaml prices.att_char, 0);
     # the spent leachate (neutralized by the Na2CO3 of the cake liquor) is recycled to the dissolver D1.
-    # ASSUMPTIONS: the seaweed already carries 737 ppm TREE (the AMD-soaked seaweed of the lab; the capture section - soak tank, screen,
-    # press - is NOT modeled and not costed). Only the oxalate PRECIPITATE is roasted. Its REO is 60 % of the REE of the initial
-    # wastewater (1.4 mg TREE/L at 2.5 g seaweed/L = 560 ppm of the seaweed; the 60 % overall recovery of the collaborators' 0.01 M
-    # Nd run, applied here to the dilute run), capped by the oxalate stoichiometry (1.5 mol per mol REE, 149.1 g/mol REE: the lab dose
-    # can precipitate 85 % of the REE of the 4,913 ppm char). The product is 1.31 wt % REO (the slide table sums to 13,096 ppm as
-    # oxides); the rest is mineral filler from the char's Ash (the Ca and Mg balance is not tracked). The leached char, with the REO not
-    # recovered, is the residue product. The reagent doses are the lab's per g of char (5 mL of 0.1 M HCl, 0.42 mL of 0.1 M oxalic
-    # acid); the roaster is PRELIMINARY (drum-dryer kiln correlation; only the precipitate is roasted).
+    # Revised experimental brief: 737 mg TREE/kg total dry presscake, with 60 %
+    # overall recovery on this feed basis. REO is the oxide equivalent of TREE.
+    # Existing 1.31 wt % REO product grade is supplied by filler from the char's
+    # Ash and entrained salts. Residual REO equivalent leaves with the char.
+    # The per-kg-char reagent doses and oxalate stoichiometry check are retained.
     ree_recovery:
       enabled: true
       seaweed_TREE_ppm: 737.0
       REO_per_TREE: 1.169
-      wastewater_TREE_mg_per_L: 1.4
-      seaweed_dose_g_per_L: 2.5
       overall_recovery: 0.6
       product_REO_wt_frac: 0.0131
       REE_molar_mass: 149.1
@@ -659,16 +671,17 @@ att:
       dryer_emissions: [output, air_emission, "Zero flow in the baseline."]
       fresh_hcl: [input, reagent, "31 wt % HCl of the REE leach."]
       fresh_oxalic_acid: [input, reagent, "Oxalic acid of the REE precipitation."]
-      leach_water: [input, process_water, "Fresh makeup water of the REE leach (the condensate left over is used first; normally zero)."]
-      condensate_to_leach: [internal, recycle, "Surplus condensate used as the leach water."]
+      leach_water: [input, process_water, "Fresh makeup to the shared LC1/LC2 liquor, after condensate reuse."]
+      condensate_to_leach: [internal, recycle, "Surplus condensate supplied to the shared LC1/LC2 liquor through LC1."]
       condensate_surplus_leach: [internal, process, "Surplus condensate before the leach water takeoff."]
-      leachate_naoh: [input, reagent, "NaOH for the HCl left after the Na2CO3 and NaOH of the cake liquor (normally zero)."]
+      leachate_naoh: [input, reagent, "NaOH for the HCl left after neutralization by the Na2CO3 and NaOH of the LC1 cake liquor."]
       roaster_air: [input, ambient_air, "Roaster combustion air; no burden."]
       ree_product: [output, coproduct, "Roasted REE oxalate with mineral filler (1.31 wt % REO), sold on its REO content (tea.yaml prices.REO)."]
-      att_char_unleached: [internal, process, "Washed char cake to the REE leach LC1 (the leached char leaves as att_char)."]
+      att_char_unleached: [internal, process, "Washed char cake to the HCl leach LC1."]
+      ree_leached_slurry: [internal, process, "Neutralized slurry and shared process water from LC1 to oxalate precipitation in LC2."]
       leach_co2: [output, air_emission, "CO2 of the carbonate that neutralizes the HCl (biogenic)."]
       roaster_exhaust: [output, air_emission, "Roaster exhaust: CO2 (biogenic char carbon and fossil oxalate), water vapor, N2 and O2."]
-      roaster_feed: [internal, process, "Leached char and REE oxalate to the roaster RO1."]
+      roaster_feed: [internal, process, "REE oxalate cake from LC2 to roaster RO1."]
       spent_leachate: [internal, recycle, "Spent leachate, recycled to the dissolver D1."]
       salt_cake: [output, solid_waste, "Salt cake of the crystallizer XL1: NaCl and KCl of the seaweed ash with 10 wt % entrained liquor; disposal."]
       att_residue_untracked: [output, untracked_carbon, "Lumped residual carbon of U2 beyond the carbonate, the measured gas and the char (RS1): no measured sink; no credit, no cost."]

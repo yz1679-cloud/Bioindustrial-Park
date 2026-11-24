@@ -17,13 +17,19 @@ class TestREOCredit(unittest.TestCase):
         streams = inventory._streams(sys)
         result = avoided.calculate_avoided_emissions(sys, original_ci=10.)
         # Independent reported flow pin, unaffected by heat-integration releases.
-        self.assertAlmostEqual(result['activity']['contained_reo_kgph'], 1.97537750928, delta=1e-5)
-        self.assertAlmostEqual(result['activity']['potential_reo_kgCO2eph'], 41.6409578956224, places=8)
-        self.assertAlmostEqual(result['per_tonne_dry']['avoided_reo_production_emissions'], 8.27988672, places=8)
-        self.assertAlmostEqual(result['per_tonne_wet_presscake']['avoided_reo_production_emissions'], 1.96233315264, places=8)
+        self.assertAlmostEqual(result['activity']['contained_reo_kgph'], 2.599737900606, delta=1e-5)
+        self.assertAlmostEqual(result['activity']['potential_reo_kgCO2eph'], 54.80247494477, places=8)
+        self.assertAlmostEqual(result['per_tonne_dry']['avoided_reo_production_emissions'], 10.896922344, places=8)
+        self.assertAlmostEqual(result['per_tonne_wet_presscake']['avoided_reo_production_emissions'], 2.582570595528, places=8)
         # TREE reconstructed on the configured oxide basis must close.
         self.assertAlmostEqual(streams['att_sargassum_feed'].imass['REO']/1.169,
                                (streams['ree_product'].imass['REO']+streams['att_char'].imass['REO'])/1.169, places=10)
+        evaluated = tea.evaluate_att_tea(sys, **scenarios.tea_config())
+        product = streams['ree_product']
+        self.assertAlmostEqual(product.cost * evaluated['tea'].operating_hours, 720647.35, delta=1.)
+        off_streams = inventory._streams(self.systems[1])
+        self.assertAlmostEqual(off_streams['att_sargassum_feed'].imass['REO'],
+                               off_streams['att_char'].imass['REO'], places=10)
 
     def test_credit_ledger_normalization_and_no_process_or_tea_change(self):
         for enabled, sys in zip((True, False), self.systems):

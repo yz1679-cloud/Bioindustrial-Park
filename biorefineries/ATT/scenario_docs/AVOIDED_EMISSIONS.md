@@ -19,13 +19,13 @@ HTML, Markdown report, CSV/JSON tables, figure files and sensitivity outputs all
 stay there, including when `ATT_PROJECT_RESULTS_DIR` is set. It does not run the
 original exporters or modify other result folders. Re-running replaces its named
 artifacts in place. The existing `**/results` Git-ignore rule covers the folder.
-The comprehensive report and S3-figures commands now also default to this folder.
-The combined command above regenerates both reports. The prior result folders
-are retained without being overwritten.
+The standalone comprehensive report writes the HTML to `results/` and its
+companion files to `results/avoided_emissions/`. The combined command above also
+exports the independent S3 figure PDF in `results/avoided_emissions/`.
 
 Generated operating results are in
 [the dedicated report](../results/avoided_emissions/avoided_emissions_report.md) and
-[the comprehensive HTML](../results/avoided_emissions/ATT_S1_S2_S3_Comprehensive_Report.html).
+[the comprehensive HTML](../results/ATT_S1_S2_S3_Comprehensive_Report.html).
 The tables retain original CI alongside GCC/REO-adjusted main CI and potential CI
 for S1/S2/S3 with REE On and Off. S2/S3 retain their existing WHR
 adjustments and share the existing physical ATT production flows.
@@ -77,24 +77,23 @@ The original uncredited ATT CI remains available for comparisons.
 
 The active recovery is performance-specified. Incoming TREE is assumed enriched
 seaweed loading (737 ppm dry basis), represented from the inlet onward as an
-inert oxide-equivalent component with REO/TREE = 1.169. The recovery target is
-60% of the separate wastewater reference (1.4 mg TREE/L at 2.5 g dry seaweed/L),
-capped by available char REO and oxalate stoichiometry. It is not 60% of the
-incoming enriched-feed TREE. Transfer of that recovery to dilute feed is an
-assumption. The configured 1.31 wt% REO grade is imposed by mineral filler;
+inert oxide-equivalent component with REO/TREE = 1.169. REE On recovers 60%
+of incoming dry-presscake TREE, and the existing oxalate dose is checked for
+sufficiency. REE Off keeps the full oxide equivalent in the residue.
+The configured 1.31 wt% REO grade is imposed by mineral filler;
 existing documentation flags the experimental TREE versus REO assay basis.
 Element-specific REE composition and oxidation reactions are absent. Oxygen
 is already included in the inlet oxide-equivalent mass carved from Ash; no
 additional oxide oxygen is taken from roaster air. Conservation can therefore
 be verified for the REO pseudo-component and its configured TREE equivalent,
 not for individual rare earth elements or experimentally measured oxidation.
-These process assumptions are preserved. Numerical audit and unit balances are
-in [the generated audit](../results/ree_recovery/ree_mass_balance_report.md).
+Current process quantities and unit balances are in
+[the comprehensive report](../results/ATT_S1_S2_S3_Comprehensive_Report.html).
 
 ## Beach decomposition
 
 The counterfactual is the actual ATT presscake left to decompose on a beach.
-The active `nlr_pressed` chemical composition is unchanged. The calculation
+ATT uses 25 wt% ash with the relative NLR organic composition. The calculation
 sums CHONS atom inventories from the process biomass pseudo-components and
 normalizes to carbon. It excludes inlet water and inorganic Ash, NaCl, KCl
 and REO. Protein sulfur is included; no unrelated sulfur assay is substituted.
@@ -191,7 +190,7 @@ figures are in [the sensitivity CSV](../results/avoided_emissions/avoided_emissi
 and [the sensitivity figure](../results/avoided_emissions/potential_decomposition_sensitivity.pdf).
 Operating results belong in these generated artifacts, not this document.
 
-Figure 2B retains the main GCC/REO-adjusted environmental breakdown. Figure 2C and
+Figure 4 retains the main GCC/REO-adjusted environmental breakdown. Figure 5 and
 the additional comparison/waterfall charts use only the mechanistic methane
 indicator. GCC is included consistently in main and potential comparisons;
 existing carbonate/char storage is never subtracted again. Historical IPCC
@@ -199,11 +198,16 @@ calculations remain in baseline analysis code for compatibility and are not
 combined with this scenario. The comprehensive report's optional comparison
 uses the new mechanistic indicator.
 
-Regenerate the stable comprehensive HTML and S3 figure book from the repository
-root, or with that root on PYTHONPATH:
+Regenerate the comprehensive HTML, including S3 Detailed Analysis, from the
+repository root, or with that root on PYTHONPATH.
 
 ```text
 python -m biorefineries.ATT.analyses.comprehensive_report
+```
+
+Export the S3 figure PDF independently with:
+
+```text
 python -m biorefineries.ATT.analyses.s3_figures
 ```
 

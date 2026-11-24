@@ -118,7 +118,7 @@ caco3_sales:
 
 # REE PRODUCT GRADE sensitivity (analyses/ree_sensitivity.py). The collaborators' case of a seaweed soaked in a concentrated REE
 # solution gives a 98 wt % REO product (their 0.01 M Nd run: 98.8 % Nd2O3). ONLY THE GRADE changes: the REO mass of the product
-# stays at overall_recovery of the REE of the dilute wastewater and the mineral filler shrinks; a larger REE loading of the seaweed
+# stays at overall_recovery of the dry presscake TREE inventory and the mineral filler shrinks; a larger REE loading of the seaweed
 # is NOT modeled. The REO price is swept because a 98 % product may sell above the 35 USD/kg of the mixed concentrate.
 ree_grade_sensitivity:
   grades_REO_wt_frac: [0.0131, 0.05, 0.20, 0.50, 0.98]

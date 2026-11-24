@@ -1,5 +1,5 @@
 """
-The S3 technical figure report (S3 REE On), drawn from the model.
+The S3 technical figure report (S3 REE On), shared by the comprehensive HTML and optional PDF export.
 
 Run:  python -m biorefineries.ATT.analyses.s3_figures
 Outputs: results/avoided_emissions/ATT_S3_Figures.pdf and individual charts.
@@ -7,9 +7,12 @@ Outputs: results/avoided_emissions/ATT_S3_Figures.pdf and individual charts.
 Every number comes from a run of the model in this checkout: the cases of the comprehensive report (comprehensive_report),
 the industrial heat case (s3_industrial), and the four stages P0 (pessimistic disposal) to P3 (S3) of the waterfall.
 The EROI and the hydrogen benchmarks are computed in headline_results. The checks inside raise if the groupings of the
-figures do not add up to the totals they explain. Nothing is written but the PDF and a JSON file with its values.
+figures do not add up to the totals they explain. The optional export also writes the figure values to JSON.
 """
 import argparse
+from base64 import b64encode
+from html import escape
+from io import BytesIO
 import json
 import math
 import re
@@ -23,7 +26,6 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.patches import Rectangle, Patch
 
 from biorefineries.ATT.analyses import headline_results as hr
@@ -54,6 +56,7 @@ _HB = yaml.safe_load((ATT_ROOT/'data'/'hydrogen_benchmarks.yaml').read_text(enco
 BENCHMARKS=[dict(name=name,technology=v['technology'],cost_source=v['cost_source'],ci_source=v['gwp_source'],
                  price=hr.BENCHMARKS[name][0],ci=hr.BENCHMARKS[name][1]) for name,v in _HB['benchmarks'].items()]
 _TEA = load_assumptions('tea.yaml')
+FRESH_MOISTURE = float(load_assumptions('feedstock.yaml')['feedstock_type']['nlr_fresh']['moisture_frac'])
 DISPOSAL_USD_PER_KG = -float(_TEA['prices']['disposal_solid']['value'])      # the solid-waste disposal price, a positive cost
 COST_YEAR = int(_TEA['cost_year']['basis_year'])
 
@@ -72,77 +75,71 @@ C = B = S = ECON = DCF = LCA = U = None
 DRY = H2 = HOURS = YIELD = ANNUAL_T = None
 
 
-def _stages():
-    """P0 (pessimistic disposal), P1 (S1 REE off), P2 (S1 REE on) and P3 (S3 REE on): MSP and GWP100, and the S3 industrial case."""
+def _stages(data, *, include_disposal_case=True):
+    """Reuse the shared report cases for P1–P3; only P0 changes disposal economics."""
     from biorefineries.ATT.analyses import lca, tea
-    from biorefineries.ATT.analyses.s3_industrial import run as s3_run
-    from biorefineries.ATT.analyses.breakdown import build_att_breakdown
+    main = {(r['scenario'], r['ree_enabled']): r for r in avoided.reference_rows(data, 'main', 'per_kg_h2')}
+    potential = {(r['scenario'], r['ree_enabled']): r for r in avoided.reference_rows(data, 'potential', 'per_kg_h2')}
     stages = {}
-    for enabled, stage in [(False, 'P1'), (True, 'P2')]:
-        system = scenarios.create(scenarios.ATT_S1, ree_recovery=enabled)
-        summary = build_att_breakdown('att_s1', sys=system)['summary']
-        streams = inventory._streams(system)
-        credits = avoided.calculate_avoided_emissions(system, summary['GWP_kgCO2e_per_kg_H2'], include_gcc=True, include_decomposition=False)['per_kg_h2']
-        stages[stage] = dict(msp=summary['MSP_USD_per_kg_H2'], original_gwp=credits['original_CI'],
-                             gwp=credits['main_CI'], potential_gwp=credits['potential_CI'], gcc_credit=credits['avoided_gcc_production_emissions'],
-                             reo_credit=credits['avoided_reo_production_emissions'])
-        if enabled:
-            continue
-        prices_before = {s.ID: float(s.price) for s in (*system.feeds, *system.products)}
-        baseline = tea.evaluate_att_tea(system)
-        cake_ids = tuple(baseline['caco3_sales'])
-        try:
-            # P0: no CaCO3 sale; both cakes and the ATT char are disposed of at the solid-waste disposal price of tea.yaml
-            result = tea.evaluate_att_tea(system, caco3_sales=None,
-                price_overrides={**scenarios.tea_config()['price_overrides'], 'att_char': -DISPOSAL_USD_PER_KG})
-            for ID in cake_ids:
-                if not np.isclose(streams[ID].price, -DISPOSAL_USD_PER_KG):
-                    raise ValueError('Full cake disposal not enabled: '+ID)
-            lca.apply_att_gwp(system, overrides=scenarios.lca_overrides())
-            h2 = float(streams['h2_product'].imass['H2'])
-            gwp = system.get_net_impact(lca.KEY)/system.operating_hours/h2
-            cake = sum(float(streams[ID].F_mass) for ID in cake_ids)
-            char = float(streams['att_char'].F_mass)
-            stages['P0'] = dict(msp=result['msp'], gwp=gwp, original_gwp=gwp,
-                potential_gwp=gwp-(credits['main_CI']-credits['potential_CI']), gcc_credit=0., reo_credit=0.,
-                cake_disposal_kgph=cake, char_disposal_kgph=char,
-                cake_disposal_usd_per_year=cake*DISPOSAL_USD_PER_KG*system.operating_hours,
-                char_disposal_usd_per_year=char*DISPOSAL_USD_PER_KG*system.operating_hours)
-        finally:
-            tea.evaluate_att_tea(system)
-            for st in (*system.feeds, *system.products):
-                st.price = prices_before[st.ID]
-    industrial = s3_run(enable_ree_recovery=True)
-    stages['P3'] = dict(msp=industrial['s3_MSP_usd_per_kg_H2'], original_gwp=industrial['s3_GWP_kg_per_kg_H2'])
+    for stage, scenario, ree in [('P1', 'S1', False), ('P2', 'S1', True), ('P3', 'S3', True)]:
+        detail = data['details'][str(ree)]
+        msp = (detail['industrial']['s3_MSP_usd_per_kg_H2'] if scenario == 'S3'
+               else detail['base']['summary']['MSP_USD_per_kg_H2'])
+        row, extra = main[scenario, ree], potential[scenario, ree]
+        stages[stage] = dict(msp=msp, original_gwp=row['original_CI'], gwp=row['expanded_CI'],
+                             potential_gwp=extra['expanded_CI'], gcc_credit=row['avoided_gcc_production_emissions'],
+                             reo_credit=row['avoided_reo_production_emissions'])
+    if not include_disposal_case:
+        return stages, main['S3', True], potential['S3', True]
+    system = scenarios.create(scenarios.ATT_S1, ree_recovery=False)
+    streams = inventory._streams(system)
+    baseline = tea.evaluate_att_tea(system, **scenarios.tea_config())
+    cake_ids = tuple(baseline['caco3_sales'])
+    try:
+        result = tea.evaluate_att_tea(system, caco3_sales=None,
+            price_overrides={**scenarios.tea_config()['price_overrides'], 'att_char': -DISPOSAL_USD_PER_KG})
+        for ID in cake_ids:
+            if not np.isclose(streams[ID].price, -DISPOSAL_USD_PER_KG):
+                raise ValueError('Full cake disposal not enabled: '+ID)
+        lca.apply_att_gwp(system, overrides=scenarios.lca_overrides())
+        h2 = float(streams['h2_product'].imass['H2'])
+        gwp = system.get_net_impact(lca.KEY)/system.operating_hours/h2
+        cake = sum(float(streams[ID].F_mass) for ID in cake_ids)
+        char = float(streams['att_char'].F_mass)
+        stages['P0'] = dict(msp=result['msp'], gwp=gwp, original_gwp=gwp,
+            potential_gwp=gwp-potential['S1', False]['avoided_sargassum_decomposition_emissions'],
+            gcc_credit=0., reo_credit=0., cake_disposal_kgph=cake, char_disposal_kgph=char,
+            cake_disposal_usd_per_year=cake*DISPOSAL_USD_PER_KG*system.operating_hours,
+            char_disposal_usd_per_year=char*DISPOSAL_USD_PER_KG*system.operating_hours)
+    finally:
+        tea.evaluate_att_tea(system, **scenarios.tea_config())
     check('P0 and P1 original storage accounting unchanged',stages['P0']['original_gwp'],stages['P1']['original_gwp'])
-    return stages, industrial
+    return stages, main['S3', True], potential['S3', True]
 
 
-def _load(data=None):
+def _load(data=None, all_tables=None, *, include_disposal_case=True):
     """Run the model and set the data the pages read."""
     global C, B, S, ECON, DCF, LCA, U, DRY, H2, HOURS, YIELD, ANNUAL_T
     from biorefineries.ATT.analyses.comprehensive_report import clean, collect, tables
-    data = collect(include_avoided_emissions=True) if data is None else data
-    R = clean(dict(data, tables=tables(data)))
-    stages, S = _stages()
-    main = next(r for r in avoided.reference_rows(data,'main','per_kg_h2') if r['scenario']=='S3' and r['ree_enabled'])
-    potential = next(r for r in avoided.reference_rows(data,'potential','per_kg_h2') if r['scenario']=='S3' and r['ree_enabled'])
-    stages['P3'].update(gwp=main['expanded_CI'], potential_gwp=potential['expanded_CI'], gcc_credit=main['avoided_gcc_production_emissions'],
-                        reo_credit=main['avoided_reo_production_emissions'])
-    C = dict(stages=stages, main_ci=main, potential_ci=potential, avoided_emissions=data['avoided_emissions'])
+    data = collect(include_avoided_emissions=True) if data is None else clean(data)
+    if all_tables is None:
+        all_tables = tables(data)
+    stages, main, potential = _stages(data, include_disposal_case=include_disposal_case)
+    S = data['details']['True']['industrial']
+    C = dict(stages=stages, main_ci=main, potential_ci=potential, avoided_emissions=data['avoided_emissions'],
+             eroi=data['s3_report_energy'])
     C['presscake_moisture_fraction'] = next(r['moisture_fraction'] for r in data['functional']
                                           if r['scenario']=='S3' and r['ree_enabled'] and r['basis']=='per_kg_h2')
-    B = R['details']['True']['base']
+    B = data['details']['True']['base']
     DRY = next(r['dry_feed_kgph'] for r in data['functional'] if r['scenario']=='S3' and r['ree_enabled'])
     H2 = S['h2_kg_per_hour']
     HOURS = S['operating_hours_per_year']
     YIELD = H2/DRY*1000
     ANNUAL_T = DRY*HOURS/1000
     U = {r['item']:r['per_kg_dry'] for r in B['utilities']}
-    ECON = next(r for r in R['ree_tea']['cases'] if r['scenario']=='S3' and r['ree_enabled'])
-    DCF = [r for r in R['ree_tea']['dcf_components'] if r['scenario']=='S3' and r['ree_enabled']]
-    LCA = [r for r in R['tables']['lca_breakdown'] if r['scenario']=='S3' and str(r['ree_enabled'])=='True']
-    # the two independent computations of the same S1 and S3 prices agree
+    ECON = next(r for r in data['ree_tea']['cases'] if r['scenario']=='S3' and r['ree_enabled'])
+    DCF = [r for r in data['ree_tea']['dcf_components'] if r['scenario']=='S3' and r['ree_enabled']]
+    LCA = [r for r in all_tables['lca_breakdown'] if r['scenario']=='S3' and str(r['ree_enabled'])=='True']
     check('P3 MSP equals the S3 REE-on DCF case', stages['P3']['msp'], ECON['dcf_msp_usd_per_kg_H2'], atol=1e-6)
 
 
@@ -158,28 +155,6 @@ def fmt(v, digits=2):
 
 def wrap(s, width):
     return '\n'.join('\n'.join(textwrap.wrap(p,width=width,break_long_words=True,break_on_hyphens=False) or ['']) for p in str(s).split('\n'))
-
-
-class Book:
-    def __init__(self,pdf,out): self.pdf=pdf; self.page=0; self.pages=[]; self.out=out
-    def new(self,title,kicker='S3 · LAND-BASED INDUSTRIAL WHR · REE ON',subtitle=None):
-        self.page+=1
-        f=plt.figure(figsize=(13,8.5))
-        f.text(.047,.954,kicker.upper(),fontsize=8.8,color=COL['caco3'],weight='bold')
-        f.text(.047,.910,title,fontsize=20,weight='bold')
-        if subtitle: f.text(.047,.872,subtitle,fontsize=10,color=COL['muted'])
-        f.add_artist(plt.Line2D([.047,.953],[.071,.071],transform=f.transFigure,color=COL['line'],lw=.8))
-        f.text(.047,.041,f'ATT  |  S3 figures  |  computed from the model on {date.today():%B %d, %Y}  |  Dry-feed units: 0 wt% moisture',fontsize=7.5,color=COL['muted'])
-        f.text(.953,.041,f'{self.page:02d}',fontsize=8,ha='right',color=COL['muted'])
-        self.pages.append(title)
-        return f
-    def save(self,f):
-        self.pdf.savefig(f)
-        title = self.pages[-1].replace('H₂', 'H2')
-        name=re.sub(r'[^a-z0-9]+','_',title.lower()).strip('_')
-        f.savefig(self.out/(name+'.png'),dpi=150)
-        f.savefig(self.out/(name+'.pdf'))
-        plt.close(f)
 
 
 def paragraph(fig,text,x=.05,y=.19,width=138,fs=9,color=None):
@@ -290,7 +265,7 @@ def energy():
     hxn= -sum(r['process_duty_MJ_per_kg_dry'] for r in B['unit_energy'] if r['unit']=='HXN' and r['agent']=='low_pressure_steam')
     whr={r['source']:r['steam_kW']*3.6/DRY for r in S['source_details']}
     eta=S['steam_agent']['utility_to_process_ratio']
-    eroi=hr.s3_energy_and_eroi(industrial=S)
+    eroi=C['eroi']
     aux=eroi['whr_auxiliary_power_MJ_per_kg_dry']
     fuel,boiler,avoided,electric=(eroi['fuel_MJ_per_kg_dry'],eroi['boiler_fuel_S1_MJ_per_kg_dry'],
                                   eroi['avoided_boiler_fuel_MJ_per_kg_dry'],eroi['electricity_MJ_per_kg_dry'])
@@ -509,27 +484,39 @@ def contribution_values():
 # Pages
 # ---------------------------------------------------------------------------
 
-def cover(book,E):
-    f=book.new('ATT S3: Industrial Waste Heat Integration',kicker='ATT · S3 LAND-BASED INDUSTRIAL WASTE HEAT',
-        subtitle='Techno-Economic Analysis, Life Cycle Assessment, Material and Energy Balances')
-    cards=[('Hydrogen MSP',f"${C['stages']['P3']['msp']:.6f}",'per kg H2 · discounted cash flow'),
-        ('Net GWP100',f"{C['stages']['P3']['gwp']:.6f}",'kg CO₂e/kg H₂ · excluding beach decomposition'),
-        ('External-energy EROI',f"{E['eroi_s3']:.3f}",'H2 LHV / burdened external energy')]
+def cover_kpis(f, cards):
     for i,(name,value,txt) in enumerate(cards):
         x=.047+i*.308
         f.add_artist(Rectangle((x,.656),.29,.155,transform=f.transFigure,facecolor=COL['wash'],edgecolor='none'))
         f.text(x+.015,.775,name,fontsize=11,color=COL['muted'])
         f.text(x+.015,.716,value,fontsize=25,weight='bold')
         f.text(x+.015,.678,txt,fontsize=8.2,color=COL['muted'])
+
+
+def energy_legend(fig, demand, supply):
+    fig.add_artist(Rectangle((.047,.183),.906,.171,transform=fig.transFigure,facecolor=WASH,edgecolor='none',zorder=0))
+    for x,heading,items in [(.062,'DEMAND',demand),(.51,'SUPPLY',supply)]:
+        fig.text(x,.331,heading,fontsize=10,weight='bold',color=MUTED)
+        for j,(label,_,color) in enumerate(items):
+            leg_entry(fig,x,.306-j*.024,label,color)
+
+
+def cover(book,E):
+    f=book.new('ATT S3: Industrial Waste Heat Integration',kicker='ATT · S3 LAND-BASED INDUSTRIAL WASTE HEAT',
+        subtitle='Techno-Economic Analysis, Life Cycle Assessment, Material and Energy Balances')
+    cards=[('Hydrogen MSP',f"${C['stages']['P3']['msp']:.6f}",'per kg H2 · discounted cash flow'),
+        ('Net GWP100',f"{C['stages']['P3']['gwp']:.6f}",'kg CO₂e/kg H₂ · excluding beach decomposition'),
+        ('External-energy EROI',f"{E['eroi_s3']:.3f}",'H2 LHV / burdened external energy')]
+    book.kpis(f,cards)
     rows=[['Dry Sargassum presscake',f'{DRY:,.2f} kg/h','Total dry mass, including ash; not DAF'],
         ['H2 component / H2-rich gas',f'{H2:,.5f} / {B["products"]["h2_product_gas_kgph"]:,.5f} kg/h','No PSA; only the H2 component earns H2 credits'],
         ['H2 yield / annual dry throughput',f'{YIELD:,.5f} kg/t / {ANNUAL_T:,.2f} t/y',f'{HOURS:,.0f} operating h/y'],
         ['Industrial WHR delivered',f'{S["used_average_kW"]:,.2f} kW','Useful LP steam from H1 and H3; upstream heat burden = 0'],
         ['Treatment cost before H2 revenue',f'${ECON["net_treatment_cost_usd_per_year"]/ANNUAL_T:,.2f}/t dry','Existing screening capital convention; not the DCF MSP'],
         ['Net GWP100 including potential beach avoidance',f"{C['stages']['P3']['potential_gwp']:.6f} kg CO₂e/kg H₂",'Additional scenario; storage, GCC and REO counted once']]
-    table(f,['Quantity','Value','Interpretation'],rows,[.29,.29,.42],top=.606,bottom=.25,fs=9)
-    paragraph(f,'GCC = Ground Calcium Carbonate. Recovered CaCO₃ is assumed to displace conventional GCC production; its own production pathway does not classify it as GCC. Net GWP100 includes assumed long-term storage of eligible Sargassum-derived carbonate/char carbon (permanence is not experimentally confirmed), GCC displacement and potential contained-REO displacement. Low-grade REO commercial substitution is unverified; upgrading burdens are excluded. Beach-decomposition avoidance is a separate additional scenario.',y=.235,width=157,fs=8.5)
-    paragraph(f,'Figures 1–2: energy. Figures 3–5: MSP and GWP100. Figure 6: unchanged H₂ benchmark assumptions. Figures 7–9: detailed Gray, Blue and Green H₂ balances. Figure 10: benchmark summary. Figures 11–13: waterfalls and six-configuration/decomposition comparisons.',y=.118,width=157,fs=8.3)
+    book.table(f,['Quantity','Value','Interpretation'],rows,[.29,.29,.42],top=.606,bottom=.25,fs=9)
+    book.paragraph(f,'GCC = Ground Calcium Carbonate. Recovered CaCO₃ is assumed to displace conventional GCC production; its own production pathway does not classify it as GCC. Net GWP100 includes assumed long-term storage of eligible Sargassum-derived carbonate/char carbon (permanence is not experimentally confirmed), GCC displacement and potential contained-REO displacement. Low-grade REO commercial substitution is unverified; upgrading burdens are excluded. Beach-decomposition avoidance is a separate additional scenario.',y=.235,width=157,fs=8.5)
+    book.paragraph(f,'Figures 1–2: energy. Figures 3–5: MSP and GWP100. Figure 6: unchanged H₂ benchmark assumptions. Figures 7–9: detailed Gray, Blue and Green H₂ balances. Figure 10: benchmark summary. Figures 11–13: waterfalls and six-configuration/decomposition comparisons.',y=.118,width=157,fs=8.3)
     book.save(f)
 
 
@@ -562,14 +549,9 @@ def energy_figure(book,E):
         ax.set_ylim(0,total*fac*1.13)
         ax.tick_params(axis='y',labelsize=9)
         ax.set_title(title,loc='left',fontsize=10.5,pad=16)
-    # One common legend area, two physically distinct columns shared by both panels.
-    fig.add_artist(Rectangle((.047,.183),.906,.171,transform=fig.transFigure,facecolor=WASH,edgecolor='none',zorder=0))
-    for x,heading,items in [(.062,'DEMAND',demand),(.51,'SUPPLY',supply)]:
-        fig.text(x,.331,heading,fontsize=10,weight='bold',color=MUTED)
-        for j,(label,_,color) in enumerate(items):
-            leg_entry(fig,x,.306-j*.024,label,color)
+    book.energy_legend(fig, demand, supply)
     moisture=C['presscake_moisture_fraction']
-    note(fig,f'The same unrounded dry energy ledger supplies all four reporting bases; no additional simulation is run. The 87.5 wt% panel is a retained legacy equivalent-mass reference (factor 0.125), not the fresh-feed dataset: feedstock.yaml nlr_fresh specifies 85.7 wt% moisture (factor 0.143). The actual ATT inlet remains {moisture*100:.1f} wt% presscake; MJ/kg wet presscake = MJ/kg dry × {1.-moisture:g}. Neither fresh reference models an upstream pressing balance. HXN and WHR auxiliary power are counted once.',
+    book.note(fig,f'The same unrounded dry energy ledger supplies all four reporting bases; no additional simulation is run. The 87.5 wt% panel is a retained legacy equivalent-mass reference (factor 0.125), not the fresh-feed dataset: feedstock.yaml nlr_fresh specifies {100*FRESH_MOISTURE:.1f} wt% moisture (factor {1.-FRESH_MOISTURE:g}). The actual ATT inlet remains {moisture*100:.1f} wt% presscake; MJ/kg wet presscake = MJ/kg dry × {1.-moisture:g}. Neither fresh reference models an upstream pressing balance. HXN and WHR auxiliary power are counted once.',
          .05,.157,157,8.5)
     book.save(fig)
 
@@ -586,16 +568,18 @@ def energy_accounting(book,E):
         ('Steam utility duty purchased',E['steam_before'],E['steam_after'],'Physical steam; its fuel equivalent is already above'),
         ('Internal HXN, useful process heat',E['hxn'],E['hxn'],'Recovered internally; excluded from external-input denominator')]
     rows=[[n,fmt(v0,4),fmt(v1,4),fmt(v1*DRY/H2,3),txt] for n,v0,v1,txt in vals]
-    y=table(f,['Energy item','WHR off\nMJ/kg dry','S3\nMJ/kg dry','S3\nMJ/kg H₂','Calculation / boundary'],rows,[.29,.12,.12,.12,.35],top=.818,bottom=.32,fs=8.8)
+    y=book.table(f,['Energy item','WHR off\nMJ/kg dry','S3\nMJ/kg dry','S3\nMJ/kg H₂','Calculation / boundary'],rows,[.29,.12,.12,.12,.35],top=.818,bottom=.32,fs=8.8)
     steam={r['source']:r['steam_kW'] for r in S['source_details']}
-    table(f,['Ratio / source detail','WHR off','S3','Interpretation'],[
+    configuration = S['configuration']
+    book.table(f,['Ratio / source detail','WHR off','S3','Interpretation'],[
         ['External-energy EROI',fmt(E['eroi_before'],4),fmt(E['eroi_s3'],4),'H2 LHV / external fuel LHV + delivered electricity'],
         ['Ratio including physical industrial heat','—',fmt(E['eroi_all_heat'],4),'Denominator additionally counts recovered LP-steam heat; no host fuel allocated'],
-        ['H1 / H3 useful steam (kW)','0 / 0',f"{steam['H1']:,.2f} / {steam['H3']:,.2f}",'90% transfer effectiveness; 20 °C approach; D0/EC1 sinks'],
+        ['H1 / H3 useful steam (kW)','0 / 0',f"{steam['H1']:,.2f} / {steam['H3']:,.2f}",
+         f"{configuration['effectiveness']:.0%} transfer effectiveness; {configuration['approach_C']:g} °C approach; D0/EC1 sinks"],
         ['S3 electricity / external heat (kW)','—',f"{(E['electric']+E['aux'])*DRY/3.6:,.2f} / {S['heating_after_average_kW']:,.2f}",
-         f"WHR auxiliary power = {S['auxiliary_average_kW']:,.2f} kW (1% of useful steam)"]
+         f"WHR auxiliary power = {S['auxiliary_average_kW']:,.2f} kW ({configuration['auxiliary_kW_per_kW']:.0%} of useful steam)"]
     ],[.29,.12,.22,.37],top=y-.032,bottom=.14,fs=8.7)
-    paragraph(f,'Electricity is delivered energy (3.6 MJ/kWh), with no primary-energy multiplier. Waste heat has zero energy burden under the current host cut-off. EROI excludes upstream chemical embodied energy, construction energy and feedstock chemical energy; therefore it is an operational external-energy ratio, not a full life-cycle EROI. No defensible feedstock LHV is available in the validated ledger, so no feedstock-inclusive EROI is calculated.',y=.145,width=165,fs=8.1)
+    book.paragraph(f,'Electricity is delivered energy (3.6 MJ/kWh), with no primary-energy multiplier. Waste heat has zero energy burden under the current host cut-off. EROI excludes upstream chemical embodied energy, construction energy and feedstock chemical energy; therefore it is an operational external-energy ratio, not a full life-cycle EROI. No defensible feedstock LHV is available in the validated ledger, so no feedstock-inclusive EROI is calculated.',y=.145,width=165,fs=8.1)
     book.save(f)
 
 
@@ -639,29 +623,32 @@ def contribution_page(book, items, kind, original_lca=None):
     ax.text(0, neg-span*.06, f'Credits {neg:.3f}', fontsize=11, ha='center')
     ax.plot([.34, .60], [net, net], color=INK, linewidth=1.1, zorder=5)
     ax.plot(.60, net, 'D', color=INK, markersize=7, zorder=5)
-    fig.text(.09, .247, f'◆ Net {net:.6f} {unit}', fontsize=13, weight='bold')
-    bottom = contribution_table(fig, items, .035 if dcf else .041, unit)
+    # Include the below-axis label in the crop for the standalone HTML SVG.
+    ax.text(.09, .247, f'◆ Net {net:.6f} {unit}', transform=fig.transFigure,
+            fontsize=13, weight='bold', clip_on=False)
+    bottom = book.contribution_table(fig, items, .035 if dcf else .041, unit)
     if dcf:
         f_ = _TEA['financial']
-        note(fig, f"DCF: {f_['IRR']:.0%} IRR; {f_['duration'][1]-f_['duration'][0]} operating years; {f_['income_tax']:.0%} income tax; "
+        book.note(fig, f"DCF: {f_['IRR']:.0%} IRR; {f_['duration'][1]-f_['duration'][0]} operating years; {f_['income_tax']:.0%} income tax; "
                   f"{f_['depreciation']}; {f_['finance_fraction']:.0%} debt at {f_['finance_interest']:.0%} for {f_['finance_years']} years; "
                   f"working capital = {f_['WC_over_FCI']:.0%} FCI.", .475, bottom-.024, 79, 9.2)
-        note(fig, f"WHR additions included above: installed capital ${S['incremental_capex_usd']:,.0f}; fixed OPEX ${S['incremental_foc_usd_per_year']:,.0f}/y; auxiliary power ${S['auxiliary_electricity_cost_usd_per_year']:,.0f}/y.",
+        book.note(fig, f"WHR additions included above: installed capital ${S['incremental_capex_usd']:,.0f}; fixed OPEX ${S['incremental_foc_usd_per_year']:,.0f}/y; auxiliary power ${S['auxiliary_electricity_cost_usd_per_year']:,.0f}/y.",
              .475, bottom-.077, 79, 9.2)
         residual = abs(math.fsum(v for _, v, _ in items)-net)
         raw = {k:v for k,v,_ in dcf_groups()}
         net_heat = raw['Heating / natural gas']+raw['WHR heat savings']
-        note(fig, f"Heating / natural gas is net of WHR heat savings: {raw['Heating / natural gas']:.6f} − {-raw['WHR heat savings']:.6f} = {net_heat:.6f} USD/kg H₂. "
+        book.note(fig, f"Heating / natural gas is net of WHR heat savings: {raw['Heating / natural gas']:.6f} − {-raw['WHR heat savings']:.6f} = {net_heat:.6f} USD/kg H₂. "
              'The saving is included once, with no separate negative credit. Other costs retain WHR auxiliary electricity / heat purchase and taxes / working capital. WHR installed capital, financing and fixed costs remain in their existing categories. Operating contributions use actual startup and discount factors; no screening capital charge enters this DCF breakdown. Component sum minus solver MSP: '+f'{residual:.1e} USD/kg H₂.',
              .05, .195, 158, 9)
     else:
         l = original_lca
-        note(fig, 'GCC displacement: pure CaCO3 only, 0.0125 kg CO₂e/kg (Lafarge Granulats 2026 EPD, A1-A3), separate from storage. '
+        gcc = C['avoided_emissions']['assumptions']['avoided_gcc_production_emissions']
+        book.note(fig, f"GCC displacement: pure CaCO3 only, {gcc['emission_factor']:g} kg CO₂e/kg (Lafarge Granulats 2026 EPD, A1-A3), separate from storage. "
              f'Potential REO: {C["main_ci"]["reo_emission_factor"]:g} kg CO₂e/kg contained REO, substitution {C["main_ci"]["reo_substitution_fraction"]:g} (Wan et al. 2022). '
              'Low-grade product; upgrading burdens and commercial equivalence unresolved. Other emissions combines reagents, water, waste treatment and WHR power.',
              .475, bottom-.026, 79, 8.7)
         net_ng = l['Direct natural gas combustion'] + l['Industrial WHR avoided emissions']
-        note(fig, 'The existing WHR-related natural-gas emissions savings are incorporated once into the displayed natural-gas contribution: '
+        book.note(fig, 'The existing WHR-related natural-gas emissions savings are incorporated once into the displayed natural-gas contribution: '
              f"{l['Direct natural gas combustion']:.6f} − {-l['Industrial WHR avoided emissions']:.6f} = {net_ng:.6f} kg CO₂e/kg H₂. "
              'This is presentation-only netting of the inherited modeled fuel-related emissions credit, not a recalculated direct-combustion emission factor. Upstream natural gas is unchanged. Storage credits assume permanence for eligible feed-derived cake/char carbon. HCl and oxalic-acid factors are provisional. Landfill emissions, untracked-residue treatment and beach-decomposition benefits remain excluded. Host waste heat has zero assigned burden.',
              .05, .203, 156, 9.2)
@@ -673,15 +660,15 @@ def benchmark_assumptions(book):
     rows=[]
     for b in BENCHMARKS:
         rows.append([b['name']+' H₂\n'+b['technology'],f"{b['price']:.2f}",f"{b['ci']:.2f}",b['cost_source'],b['ci_source']])
-    table(f,['Reference case','Selling price\nUSD/kg H₂','Benchmark\nGWP100\nkg CO₂e/kg H₂','Economic basis','LCA basis'],rows,[.21,.11,.13,.27,.28],top=.813,bottom=.52,fs=9)
-    paragraph(f,'Price year and geography: all three prices are analyst-selected 2024-USD screening assumptions for a U.S. plant gate. They are informed by production-cost studies, not quoted sales contracts. No price inflation or deflation is applied; the ATT model retains its existing ' + str(COST_YEAR) + ' equipment cost basis and mixed-year operating prices. This is not a harmonized price-year comparison.',y=.50,width=147,fs=9)
-    paragraph(f,'Environmental boundary: U.S. well-to-production-gate H2. Gray uses the published ' + f"{BENCHMARKS[0]['ci']:g}" + ' value excluding plant capital emissions; Blue and Green are rounded values from Figure 5 of the Argonne source [3], including embodied capital. This boundary mismatch is retained explicitly. Delivery, dispensing and further purification are excluded. ATT gas is H2-rich at 2 MPa, with no PSA; full selling-price realization and 1:1 H2 substitution are provisional.',y=.375,width=147,fs=9)
+    book.table(f,['Reference case','Selling price\nUSD/kg H₂','Benchmark\nGWP100\nkg CO₂e/kg H₂','Economic basis','LCA basis'],rows,[.21,.11,.13,.27,.28],top=.813,bottom=.52,fs=9)
+    book.paragraph(f,'Price year and geography: all three prices are analyst-selected 2024-USD screening assumptions for a U.S. plant gate. They are informed by production-cost studies, not quoted sales contracts. No price inflation or deflation is applied; the ATT model retains its existing ' + str(COST_YEAR) + ' equipment cost basis and mixed-year operating prices. This is not a harmonized price-year comparison.',y=.50,width=147,fs=9)
+    book.paragraph(f,'Environmental boundary: U.S. well-to-production-gate H2. Gray uses the published ' + f"{BENCHMARKS[0]['ci']:g}" + ' value excluding plant capital emissions; Blue and Green are rounded values from Figure 5 of the Argonne source [3], including embodied capital. This boundary mismatch is retained explicitly. Delivery, dispensing and further purification are excluded. ATT gas is H2-rich at 2 MPa, with no PSA; full selling-price realization and 1:1 H2 substitution are provisional.',y=.375,width=147,fs=9)
     refs=[(r['title'],r['url'],r['note']) for r in _HB['references']]
     y=.255
     for title,url,txt in refs:
-        f.text(.05,y,title,fontsize=9,color=COL['materials'],url=url,weight='bold')
-        f.text(.05,y-.023,txt,fontsize=8.1,color=COL['muted']); y-=.056
-    f.text(.05,.086,_HB['references_note'],fontsize=7.5,color=COL['muted'])
+        book.text(f,.05,y,title,fontsize=9,color=COL['materials'],url=url,weight='bold')
+        book.text(f,.05,y-.023,txt,fontsize=8.1,color=COL['muted']); y-=.056
+    book.text(f,.05,.086,_HB['references_note'],fontsize=7.5,color=COL['muted'])
     book.save(f)
 
 
@@ -722,7 +709,7 @@ def treatment_page(book,b,index):
             labels.append(f'{display}: {value:+,.2f}')
         ax.legend([Patch(facecolor=color) for _,_,color in items],labels,
                   loc='upper left',bbox_to_anchor=(-.07,-.15),fontsize=7.8,frameon=False)
-    paragraph(f,'Economic balance = gross OPEX + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue '
+    book.paragraph(f,'Economic balance = gross OPEX + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue '
         '(existing screening basis, not DCF MSP). Environmental balance = ATT burdens + storage and WHR adjustments − GCC and '
         'potential contained-REO benefits − benchmark H₂ displacement. Only the second bar adds potential beach-decomposition avoidance. '
         'Net emissions are relative to displaced H₂; Figure 10 summarizes the balances. Credits enter once; benchmark plots share scales.',
@@ -736,7 +723,7 @@ def benchmark_comparison_page(book):
         subtitle='S3 REE On | Treatment balances per tonne dry Sargassum; benchmark inputs per kg H₂')
     without=[benchmark_headroom(b) for b in BENCHMARKS]
     with_beach=[benchmark_headroom(b,True) for b in BENCHMARKS]
-    table(f,['H₂ reference','Selling price\nUSD/kg H₂','Benchmark GWP100\nkg CO₂e/kg H₂',
+    book.table(f,['H₂ reference','Selling price\nUSD/kg H₂','Benchmark GWP100\nkg CO₂e/kg H₂',
              'Net treatment balance\nincluding H₂ revenue\nUSD/t dry Sargassum',
              'Net emissions relative to displaced H₂\nexcluding beach avoidance\nkg CO₂e/t dry Sargassum',
              'Net emissions relative to displaced H₂\nincluding potential beach avoidance\nkg CO₂e/t dry Sargassum'],[
@@ -744,13 +731,13 @@ def benchmark_comparison_page(book):
          fmt(r['net_emissions_kgCO2e_per_t_dry']),fmt(p['net_emissions_kgCO2e_per_t_dry'])]
         for b,r,p in zip(BENCHMARKS,without,with_beach)],
         [.10,.12,.15,.23,.20,.20],top=.78,bottom=.40,fs=9.6)
-    paragraph(f,'Economic boundary: gross operating costs + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue, '
+    book.paragraph(f,'Economic boundary: gross operating costs + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue, '
         'per tonne dry Sargassum. This is the existing annualized screening balance including H₂ sales; it is not the discounted-cash-flow MSP. '
         'A negative balance is a net economic surplus; a positive balance is a net cost.',y=.46,width=151,fs=9.5)
-    paragraph(f,'Environmental boundary: ATT Net GWP100 (including existing storage, GCC displacement and potential contained-REO displacement) '
+    book.paragraph(f,'Environmental boundary: ATT Net GWP100 (including existing storage, GCC displacement and potential contained-REO displacement) '
         'minus avoided production of the benchmark H₂, per tonne dry Sargassum. The last column also subtracts the separate potential beach-decomposition credit. '
         'Negative net emissions mean a benefit relative to the displaced H₂-production benchmark; they are not ATT process emissions alone.',y=.32,width=151,fs=9.5)
-    paragraph(f,'Figures 7–9 show the component balances. The REO credit is a potential substitution benefit on contained REO only; '
+    book.paragraph(f,'Figures 7–9 show the component balances. The REO credit is a potential substitution benefit on contained REO only; '
         'commercial equivalence and upgrading requirements and burdens remain unverified. H₂ benchmarks, TEA and all credit calculations are unchanged.',
         y=.17,width=151,fs=8.6)
     book.save(f)
@@ -789,16 +776,16 @@ def waterfall_page(book):
         ['P1 = S1 Off','Off','Off','CaCO3 component sold; char $0/kg',fmt(P['P1']['msp'],6),fmt(P['P1']['gwp'],6)],
         ['P2 = S1 On','On','Off','Retain P1 commercialization',fmt(P['P2']['msp'],6),fmt(P['P2']['gwp'],6)],
         ['P3 = S3 On','On','On','Retain P2; add existing S3 WHR',fmt(P['P3']['msp'],6),fmt(P['P3']['gwp'],6)]]
-    table(f,['Stage','REE','WHR','Cake / char economics','MSP\nUSD/kg H₂','Net GWP100\nkg CO₂e/kg H₂'],rows,[.15,.07,.07,.43,.14,.14],top=.35,bottom=.13,fs=8.3)
+    book.table(f,['Stage','REE','WHR','Cake / char economics','MSP\nUSD/kg H₂','Net GWP100\nkg CO₂e/kg H₂'],rows,[.15,.07,.07,.43,.14,.14],top=.35,bottom=.13,fs=8.3)
     p0=P['P0']
-    paragraph(f,f"Only P0 adds disposal assumptions: full CaCO3 cakes ({p0['cake_disposal_kgph']:,.2f} kg/h) and ATT char ({p0['char_disposal_kgph']:,.2f} kg/h) incur ${DISPOSAL_USD_PER_KG:g}/kg. P0 cake disposal is ${p0['cake_disposal_usd_per_year']:,.2f}/y and char disposal ${p0['char_disposal_usd_per_year']:,.2f}/y. Untracked residue has no new credit or disposal charge. Storage is unchanged by sale/disposal. P0 has no GCC substitution; P1 starts commercialization and its GCC credit. Decomposition is excluded.",y=.126,width=166,fs=8)
+    book.paragraph(f,f"Only P0 adds disposal assumptions: full CaCO3 cakes ({p0['cake_disposal_kgph']:,.2f} kg/h) and ATT char ({p0['char_disposal_kgph']:,.2f} kg/h) incur ${DISPOSAL_USD_PER_KG:g}/kg. P0 cake disposal is ${p0['cake_disposal_usd_per_year']:,.2f}/y and char disposal ${p0['char_disposal_usd_per_year']:,.2f}/y. Untracked residue has no new credit or disposal charge. Storage is unchanged by sale/disposal. P0 has no GCC substitution; P1 starts commercialization and its GCC credit. Decomposition is excluded.",y=.126,width=166,fs=8)
     book.save(f)
 
 
 # ---------------------------------------------------------------------------
 
 def decomposition_caption():
-    d=avoided.assumptions()['avoided_sargassum_decomposition_emissions']
+    d=C['avoided_emissions']['assumptions']['avoided_sargassum_decomposition_emissions']
     return (f"Hypothetical ATT presscake decomposition; actual moisture {C['presscake_moisture_fraction']*100:.1f} wt%. "
         f"Original organics: {d['anaerobic_fraction']*100:g}% anaerobic, {(1-d['anaerobic_fraction'])*100:g}% aerobic. "
         f"Boyle CH4 and CO2 use BI = {d['anaerobic_biodegradability']:.4f} once (Milledge et al., Table 11). "
@@ -835,18 +822,18 @@ def decomposition_comparison_page(book):
                 arrowprops=dict(arrowstyle='->',color=COL['decomposition'],lw=1.5))
     ax.text(1.82,(main_ci+potential_ci)/2.,f'{reduction:.3f} additional reduction',
             rotation=90,ha='center',va='center',fontsize=9,color=COL['decomposition'])
-    table(f,['GWP100 term','kg CO₂e/kg H₂'],[
+    book.table(f,['GWP100 term','kg CO₂e/kg H₂'],[
         ['Net GWP100 excluding beach avoidance',fmt(main_ci,6)],
         ['GCC reduction in BOTH cases',fmt(main['avoided_gcc_production_emissions'],6)],
         ['Potential REO reduction in BOTH cases',fmt(main['avoided_reo_production_emissions'],6)],
         ['Additional decomposition reduction',fmt(reduction,6)],
         ['Net GWP100 including potential beach avoidance',fmt(potential_ci,6)]],
         [.64,.36],x=.69,total_width=.263,top=.79,bottom=.42,fs=9)
-    paragraph(f,'GCC and potential REO avoided production remain included once in both cases. Sargassum beach-decomposition avoidance is '
+    book.paragraph(f,'GCC and potential REO avoided production remain included once in both cases. Sargassum beach-decomposition avoidance is '
         'the only additional term. Figure 4 reports Net GWP100 excluding avoided beach-decomposition emissions. '
         'The additional scenario includes the separate potential avoided emissions from beach decomposition.',y=.315,width=151,fs=9.3)
-    paragraph(f,decomposition_caption(),y=.225,width=156,fs=8.8)
-    f.text(.05,.105,'BI: Milledge et al. 2020; aerobic factor: assumed transfer of anaerobic BI, not independent aerobic validation; GWP100: IPCC 2025 errata.',
+    book.paragraph(f,decomposition_caption(),y=.225,width=156,fs=8.8)
+    book.text(f,.05,.105,'BI: Milledge et al. 2020; aerobic factor: assumed transfer of anaerobic BI, not independent aerobic validation; GWP100: IPCC 2025 errata.',
         fontsize=8,color=COL['materials'],url='https://doi.org/10.3390/en13061523')
     book.save(f)
 
@@ -867,10 +854,11 @@ def decomposition_page(book):
         check('Potential decomposition credited once '+m['scenario']+str(m['ree_enabled']),m['expanded_CI']-p['expanded_CI'],p['avoided_sargassum_decomposition_emissions'])
         ax.text(i-.19,m['expanded_CI']+.3,f"{m['expanded_CI']:.2f}",ha='center',fontsize=9)
         ax.text(i+.19,p['expanded_CI']-.7,f"{p['expanded_CI']:.2f}",ha='center',va='top',fontsize=9)
-    paragraph(f,decomposition_caption(),y=.30,width=156,fs=9)
-    paragraph(f,'GCC: 0.0125 kg CO₂e/kg pure CaCO3; Lafarge Granulats (2026), EPD-IES-0031144:001, A1-A3. '
+    book.paragraph(f,decomposition_caption(),y=.30,width=156,fs=9)
+    gcc = C['avoided_emissions']['assumptions']['avoided_gcc_production_emissions']
+    book.paragraph(f,f"GCC: {gcc['emission_factor']:g} kg CO₂e/kg pure CaCO3; Lafarge Granulats (2026), EPD-IES-0031144:001, A1-A3. "
         'GCC quality equivalence and permanent storage remain assumptions. Neither legacy optional IPCC beach-rot credit nor biogenic CO2 is added.',y=.17,width=156,fs=8.5)
-    f.text(.05,.095,'Anaerobic BI: Milledge et al. (2020), Table 11; aerobic factor: assumed BI transfer, not independently validated.',
+    book.text(f,.05,.095,'Anaerobic BI: Milledge et al. (2020), Table 11; aerobic factor: assumed BI transfer, not independently validated.',
         fontsize=8,color=COL['materials'],url='https://doi.org/10.3390/en13061523')
     book.save(f)
 
@@ -883,13 +871,209 @@ def potential_waterfall_page(book):
         check('Potential waterfall telescopes '+key,values[0]+sum(values[j]-values[j-1] for j in range(1,4)),values[-1])
     rows=[[p,fmt(s['original_gwp'],6),fmt(s['gcc_credit'],6),fmt(s['reo_credit'],6),fmt(s['gwp'],6),fmt(s['potential_gwp'],6)] for p,s in C['stages'].items()]
     rows.sort(key=lambda r:r[0])
-    table(f,['Stage','Process LCA\nbefore GCC/REO\nkg CO₂e/kg H₂','GCC reduction\nkg CO₂e/kg H₂','Potential REO\nreduction\nkg CO₂e/kg H₂','Net GWP100\nexcluding beach avoidance\nkg CO₂e/kg H₂','GWP100 including potential\nbeach avoidance\nkg CO₂e/kg H₂'],rows,[.07,.16,.15,.18,.22,.22],top=.33,bottom=.12,fs=8.1)
-    paragraph(f,'P0 disposes the cakes and receives no GCC substitution; P1 starts commercialization and its GCC credit. Storage is unchanged by sale/disposal. '
+    book.table(f,['Stage','Process LCA\nbefore GCC/REO\nkg CO₂e/kg H₂','GCC reduction\nkg CO₂e/kg H₂','Potential REO\nreduction\nkg CO₂e/kg H₂','Net GWP100\nexcluding beach avoidance\nkg CO₂e/kg H₂','GWP100 including potential\nbeach avoidance\nkg CO₂e/kg H₂'],rows,[.07,.16,.15,.18,.22,.22],top=.33,bottom=.12,fs=8.1)
+    book.paragraph(f,'P0 disposes the cakes and receives no GCC substitution; P1 starts commercialization and its GCC credit. Storage is unchanged by sale/disposal. '
         'Both scenarios use the same unchanged dry-solids flows. The potential CH4 factor is normalized to dry solids; moisture only converts reporting units. Detailed assumptions are on the preceding pages.',y=.112,width=165,fs=7.4)
     book.save(f)
 
 
+class Book:
+    """The independent PDF and individual figure exports."""
+
+    kpis = staticmethod(cover_kpis)
+    energy_legend = staticmethod(energy_legend)
+    table = staticmethod(table)
+    contribution_table = staticmethod(contribution_table)
+    paragraph = staticmethod(paragraph)
+    note = staticmethod(note)
+
+    def __init__(self, pdf, out):
+        self.pdf = pdf
+        self.out = out
+        self.pages = []
+
+    def new(self, title, kicker='S3 · LAND-BASED INDUSTRIAL WHR · REE ON', subtitle=None):
+        self.pages.append(title)
+        f = plt.figure(figsize=(13, 8.5))
+        f.text(.047,.954,kicker.upper(),fontsize=8.8,color=COL['caco3'],weight='bold')
+        f.text(.047,.910,title,fontsize=20,weight='bold')
+        if subtitle: f.text(.047,.872,subtitle,fontsize=10,color=COL['muted'])
+        f.add_artist(plt.Line2D([.047,.953],[.071,.071],transform=f.transFigure,color=COL['line'],lw=.8))
+        f.text(.047,.041,f'ATT  |  S3 figures  |  computed from the model on {date.today():%B %d, %Y}  |  Dry-feed units: 0 wt% moisture',fontsize=7.5,color=COL['muted'])
+        f.text(.953,.041,f'{len(self.pages):02d}',fontsize=8,ha='right',color=COL['muted'])
+        return f
+
+    @staticmethod
+    def text(fig, *args, **kwargs):
+        fig.text(*args, **kwargs)
+
+    def save(self, f):
+        self.pdf.savefig(f)
+        title = self.pages[-1].replace('H₂', 'H2')
+        name = re.sub(r'[^a-z0-9]+', '_', title.lower()).strip('_')
+        f.savefig(self.out/(name+'.png'), dpi=150)
+        f.savefig(self.out/(name+'.pdf'))
+        plt.close(f)
+
+
+class HTMLBook:
+    """Render the shared S3 pages as HTML with vector graphics for the axes."""
+
+    def __init__(self, first_figure=0):
+        self.first_figure = first_figure
+        self.pages = []
+
+    def new(self, title, kicker=None, subtitle=None):
+        self.title = title
+        self.subtitle = subtitle
+        self.content = []
+        return plt.figure(figsize=(13, 8.5))
+
+    def kpis(self, fig, cards):
+        self.content.append('<div class="kpis">'+''.join(
+            f'<div class="kpi"><label>{escape(name)}</label><b>{escape(value)}</b><span>{escape(note)}</span></div>'
+            for name, value, note in cards)+'</div>')
+
+    def energy_legend(self, fig, demand, supply):
+        legend = []
+        for heading, entries in [('Demand', demand), ('Supply', supply)]:
+            legend.append(f'<div><h4>{heading}</h4><ul class="s3-legend">'+''.join(
+                f'<li><span class="cost-key" style="background:{color}"></span>{escape(label)}</li>'
+                for label, _, color in entries)+'</ul></div>')
+        self.content.append('<div class="grid2">'+''.join(legend)+'</div>')
+
+    def table(self, fig, columns, rows, *args, row_colors=None, **kwargs):
+        labels = ''.join(f'<th scope="col">{escape(col)}</th>' for col in columns)
+        body = []
+        for i, (heading, *cells) in enumerate(rows):
+            key = (f'<span class="cost-key" style="background:{row_colors[i]}"></span>'
+                   if row_colors and i < len(row_colors) else '')
+            values = ''.join(f'<td>{escape(str(cell))}</td>' for cell in cells)
+            body.append(f'<tr><th scope="row">{key}{escape(heading)}</th>{values}</tr>')
+        self.content.append('<div class="result-table"><div class="tablebox"><table><thead><tr>'
+                            +labels+'</tr></thead><tbody>'+''.join(body)+'</tbody></table></div></div>')
+        return 0.  # The following note's PDF position is ignored in HTML.
+
+    def contribution_table(self, fig, items, row_height, unit):
+        rows = [(name, f'{value:+.6f}') for name, value, _ in items]
+        rows.append(('NET (sum of components)', f'{math.fsum(v for _, v, _ in items):.6f}'))
+        return self.table(fig, ['Contribution', f'Value ({unit})'], rows,
+                          row_colors=[color for _, _, color in items])
+
+    def paragraph(self, fig, text, *args, **kwargs):
+        self.content.append(f'<p>{escape(text)}</p>')
+
+    note = paragraph
+
+    def text(self, fig, x, y, text, url=None, weight=None, **kwargs):
+        label = escape(text)
+        if url:
+            label = f'<a href="{escape(url, quote=True)}">{label}</a>'
+        if weight == 'bold':
+            label = f'<strong>{label}</strong>'
+        self.content.append(f'<p>{label}</p>')
+
+    def chart(self, fig, ax):
+        title = ax.get_title(loc='left') or ax.get_title() or self.title
+        renderer = fig.canvas.get_renderer()
+        bounds = ax.get_tightbbox(renderer).transformed(fig.dpi_scale_trans.inverted()).padded(.12)
+        # Draw only the selected chart; adjacent PDF panels have independent labels.
+        other_axes = [other for other in fig.axes if other is not ax]
+        for other in other_axes:
+            other.set_visible(False)
+        try:
+            svg = BytesIO()
+            fig.savefig(svg, format='svg', bbox_inches=bounds)
+        finally:
+            for other in other_axes:
+                other.set_visible(True)
+        encoded = b64encode(svg.getvalue()).decode('ascii')
+        return (f'<div class="s3-chart"><img alt="{escape(title, quote=True)}" '
+                f'style="width:{bounds.width*96:.0f}px" src="data:image/svg+xml;base64,{encoded}"></div>')
+
+    def save(self, fig):
+        try:
+            fig.canvas.draw()
+            charts = ''.join(self.chart(fig, ax) for ax in fig.axes)
+        finally:
+            plt.close(fig)
+        number = self.first_figure + len(self.pages)
+        subtitle = f'<p class="chart-subtitle">{escape(self.subtitle)}</p>' if self.subtitle else ''
+        chart_grid = f'<div class="s3-chart-grid">{charts}</div>' if charts else ''
+        body = ''.join(self.content)
+        if number in (3, 4, 5):
+            body = f'<div class="grid2 s3-chart-with-table">{chart_grid}<div>{body}</div></div>'
+        else:
+            body = chart_grid + body
+        anchor = f's3-figure-{number}' if number else 's3-summary'
+        self.pages.append(f'<figure class="card" id="{anchor}" aria-labelledby="{anchor}-title">'
+                          f'<figcaption><h3 id="{anchor}-title">{escape(self.title)}</h3>{subtitle}</figcaption>'
+                          f'{body}</figure>')
+
+    def render(self):
+        groups = (
+            ('s3-overview', 'A. S3 Overview', 0, 1),
+            ('s3-energy', 'B. Energy Analysis', 1, 3),
+            ('s3-breakdown', 'C. Economic and Environmental Breakdown', 3, 6),
+            ('s3-benchmarks', 'D. Hydrogen Benchmark Comparisons', 6, 11),
+            ('s3-comparisons', 'E. Scenario and Sensitivity-Related Comparisons', 11, 14),
+        )
+        links = ''.join(f'<a href="#{anchor}">{title}</a>' for anchor, title, _, _ in groups)
+        sections = ''.join(
+            f'<section class="report-section" id="{anchor}"><h2>{title}</h2>'
+            +''.join(self.pages[begin:end])+'</section>'
+            for anchor, title, begin, end in groups)
+        return ('<div class="scenario-intro"><h2>S3 Detailed Analysis</h2>'
+                '<p>Land-based industrial waste heat recovery with REE On. Comparative charts identify any REE Off cases. '
+                'Dry-feed units refer to Sargassum at 0 wt% moisture.</p></div>'
+                f'<nav class="jump-links" aria-label="S3 Detailed Analysis contents">{links}</nav>{sections}')
+
+
+def _draw_report(book, data=None, all_tables=None):
+    CHECKS.clear()
+    _load(data, all_tables)
+    E = energy()
+    dcf, lca, lca_all = contribution_values()
+    cover(book,E); energy_figure(book,E); energy_accounting(book,E)
+    contribution_page(book,dcf,'dcf'); contribution_page(book,lca,'lca',original_lca=lca_all)
+    decomposition_comparison_page(book)
+    benchmark_assumptions(book)
+    for b,index in zip(BENCHMARKS,(7,8,9)): treatment_page(book,b,index)
+    benchmark_comparison_page(book)
+    waterfall_page(book); decomposition_page(book); potential_waterfall_page(book)
+    return E, dcf
+
+
+def render_html(data, all_tables=None):
+    """Draw the S3 details from the comprehensive report's live case data."""
+    book = HTMLBook()
+    with matplotlib.rc_context({'svg.fonttype': 'none', 'font.family': 'sans-serif',
+                                'font.sans-serif': ['Arial', 'DejaVu Sans']}):
+        _draw_report(book, data, all_tables)
+    return book.render()
+
+
+def refresh_contribution_html(s3_detail, data, all_tables):
+    """Regenerate Figures 3 and 4 from saved case ledgers in an existing S3 section."""
+    CHECKS.clear()
+    _load(data, all_tables, include_disposal_case=False)
+    book = HTMLBook(first_figure=3)
+    with matplotlib.rc_context({'svg.fonttype': 'none', 'font.family': 'sans-serif',
+                                'font.sans-serif': ['Arial', 'DejaVu Sans']}):
+        dcf, lca, lca_all = contribution_values()
+        contribution_page(book, dcf, 'dcf')
+        contribution_page(book, lca, 'lca', original_lca=lca_all)
+    for number, page in enumerate(book.pages, start=3):
+        s3_detail, matches = re.subn(fr'<figure class="card" id="s3-figure-{number}".*?</figure>',
+                                     lambda _: page, s3_detail, flags=re.S)
+        if matches != 1:
+            raise ValueError(f'Expected one saved S3 Figure {number}, found {matches}')
+    return s3_detail
+
+
 def generate(out=None, data=None):
+    from matplotlib.backends.backend_pdf import PdfPages
+
     dedicated=output_dir('avoided_emissions',root=ATT_ROOT/'results').resolve()
     out=dedicated if out is None else Path(out).resolve()
     audit=(ATT_ROOT/'results'/'result_final check').resolve()
@@ -918,20 +1102,10 @@ def generate(out=None, data=None):
         for suffix in ('.pdf','.png'):
             (out/(stem+suffix)).unlink(missing_ok=True)
     pdf_path=out/'ATT_S3_Figures.pdf'
-    CHECKS.clear()
-    _load(data)
-    E=energy()
-    dcf,lca,lca_all=contribution_values()
     with PdfPages(pdf_path,metadata={'Title':'ATT S3: Industrial Waste Heat Integration','Author':'ATT research model',
             'Subject':'Net GWP100 and separate potential beach decomposition'}) as pdf:
         book=Book(pdf,out)
-        cover(book,E); energy_figure(book,E); energy_accounting(book,E)
-        contribution_page(book,dcf,'dcf'); contribution_page(book,lca,'lca',original_lca=lca_all)
-        decomposition_comparison_page(book)
-        benchmark_assumptions(book)
-        for b,index in zip(BENCHMARKS,(7,8,9)): treatment_page(book,b,index)
-        benchmark_comparison_page(book)
-        waterfall_page(book); decomposition_page(book); potential_waterfall_page(book)
+        E, dcf = _draw_report(book, data)
     results=dict(pdf=str(pdf_path),pages=book.pages,checks=CHECKS,stages=C['stages'],energy=E,
         dcf_display_components=dcf,
         dcf_display_positive_total=math.fsum(max(v,0.) for _,v,_ in dcf),
@@ -949,7 +1123,7 @@ def generate(out=None, data=None):
             environmental_components_without_decomposition=treatment_components(b)[1],
             environmental_components_with_decomposition=treatment_components(b,True)[1]) for b in BENCHMARKS])
     (out/'ATT_S3_Figures_data.json').write_text(json.dumps(results,indent=2,default=float),encoding='utf-8')
-    print(f'Saved {pdf_path} ({book.page} pages, {len(CHECKS)} accounting checks)',flush=True)
+    print(f'Saved {pdf_path} ({len(book.pages)} pages, {len(CHECKS)} accounting checks)',flush=True)
     return pdf_path
 
 

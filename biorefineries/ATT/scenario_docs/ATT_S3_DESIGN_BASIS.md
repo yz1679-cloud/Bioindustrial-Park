@@ -38,7 +38,7 @@ Wang et al., *Process Safety and Environmental Protection* 199 (2025), 107306, [
 
 ## Method and limitations
 
-The `scenarios.create(ATT_S1, ree_recovery=...)` function creates the land-based process, including or excluding LC1 and RO1 using the existing switch. `marine_whr.s1_heat_sinks` supplies the initial rows; S3 corrects matched rows from the signed HXN residual heat utility objects and verifies they sum to the actual system steam utility. None of S2's marine sources, equipment, or cost factors is used. The U2 feed preheater is disabled. Fired U2 and REO-roasting duties lack a validated transferable temperature profile and remain unmatched. This means sinks not represented by the existing steam extraction are not assessed; savings are screening bounds, not an optimized heat integration design.
+The `scenarios.create(ATT_S1, ree_recovery=...)` function creates the land-based process and uses the existing switch for LC1, LC2 and RO1. `marine_whr.s1_heat_sinks` supplies the initial rows; S3 corrects matched rows from the signed HXN residual heat utility objects and verifies they sum to the actual system steam utility. None of S2's marine sources, equipment, or cost factors is used. The U2 feed preheater is disabled. Fired U2 and REO-roasting duties lack a validated transferable temperature profile and remain unmatched. This means sinks not represented by the existing steam extraction are not assessed; savings are screening bounds, not an optimized heat integration design.
 
 S3 generates steam for the existing LP steam header rather than applying D0 or EC1 proxy temperatures to the industrial source. It reads the BioSTEAM agent temperature, pressure and vapor phase, and calculates latent enthalpy from the net utility duty and steam mass flow. The utility model condenses steam at the agent state, so this screen assumes saturated liquid returns at that temperature. No extra sensible heating of colder condensate, blowdown, flash losses, feedwater treatment or steam transport design is included; those require additional site data. The 95% steam-to-process efficiency is already embedded in the S1 utility duty. The reported process-heat equivalent uses the ratio of net process-side to utility-side steam duties; the 90% source-to-header loss is separate and is not applied a second time.
 
@@ -82,9 +82,9 @@ assumptions and are not validated design estimates.
 
 ## Figure reporting conventions
 
-The current comprehensive HTML and S3 PDF are regenerated in
-`results/avoided_emissions/` by `analyses.comprehensive_report` and
-`analyses.s3_figures`. Underlying process LCA GWP100 includes existing burdens,
+The comprehensive HTML in `results/ATT_S1_S2_S3_Comprehensive_Report.html` includes
+the S3 Detailed Analysis tab. `analyses.s3_figures` exports the same analysis as
+an optional PDF in `results/avoided_emissions/`. Underlying process LCA GWP100 includes existing burdens,
 assumed biogenic carbon storage and applicable WHR adjustments, before GCC/REO
 substitution benefits. Final Net GWP100 subtracts the configured GCC and potential
 contained-REO credits once. The additional beach comparison subtracts the separate

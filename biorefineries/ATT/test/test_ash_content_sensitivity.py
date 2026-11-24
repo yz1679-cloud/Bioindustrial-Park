@@ -13,12 +13,12 @@ class TestAshContentSensitivity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = [run_case(ash, ree) for ash, ree in
-                     ((0.3207, True), (0.167, True), (0.3207, False), (0.167, False))]
-        cls.repeated = run_case(0.3207, True)
+                     ((0.25, True), (0.167, True), (0.25, False), (0.167, False))]
+        cls.repeated = run_case(0.25, True)
 
     def test_reported_gas_production_from_experiment(self):
         # 5029.17 kg dry/h, 54.15/0.60 mmol/g DAF; textbook MW [g/mol].
-        reference = {0.3207: (372.924630359, 32.883659783),
+        reference = {0.25: (411.737778256, 36.306116351),
                      0.167: (457.303425716, 40.323993227)}
         for case in self.cases:
             m = case['process']
@@ -58,7 +58,7 @@ class TestAshContentSensitivity(unittest.TestCase):
             for component in base:
                 if component != 'Ash':
                     self.assertAlmostEqual(composition[component]/(1-case['ash_fraction']),
-                                           base[component]/(1-.3207), delta=1e-12)
+                                           base[component]/(1-.25), delta=1e-12)
             self.assertEqual(case['fixed_assumptions'], self.cases[0]['fixed_assumptions'])
 
     def test_scenario_operating_cost_and_gwp_accounting(self):

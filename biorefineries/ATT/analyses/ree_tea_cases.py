@@ -110,7 +110,7 @@ def _snapshot(system,result,scenario,enabled):
             for st,price in changed: st.price=price
     def feed_cost(ID): return float(streams[ID].cost)*hours if ID in streams else 0.
     capital=[dict(item=unit.ID+' '+type(unit).__name__,installed_cost_usd=float(unit.installed_cost),
-                  ree_specific=unit.ID in ('LC1','RO1'),source='Unit installed cost, including its auxiliaries')
+                  ree_specific=unit.ID in ('LC1','LC2','RO1'),source='Unit installed cost, including its auxiliaries')
              for unit in system.units if unit.installed_cost]
     capital += [dict(item=name,installed_cost_usd=value,ree_specific=False,source=source)
                 for name,value,source in result['capital_items']]

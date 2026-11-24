@@ -82,7 +82,7 @@ def _basis(sys):
 
     add("Feed", "Sargassum", 0.25, daf * 1e3, "g dry seaweed (confirmed experimental basis) | g daf/h (model)",
         "Experiment: 0.25 g total dry seaweed (user confirmation 2026-11-06); model: 1 kg/h dry x daf fraction")
-    add("Feed", "daf / dry", 1 - 0.172, daf / dry, "-", "workbook ash 17.2 wt% dry | model presscake ash 32.07 wt% dry")
+    add("Feed", "daf / dry", 1 - 0.172, daf / dry, "-", "historical workbook ash reference versus configured ATT presscake")
     add("Feed", "Dry Sargassum", float("nan"), dry, "kg/h", "Model basis")
     add("Feed", "Wet Sargassum as harvested", float("nan"), float(s["att_sargassum_feed"].F_mass), "kg/h",
         "presscake moisture 0.763 (feedstock.yaml nlr_pressed)")

@@ -177,7 +177,7 @@ class TestAvoidedEmissionAccounting(unittest.TestCase):
             self.assertAlmostEqual(none[basis]['expanded_CI'], m['expanded_CI'])
             self.assertAlmostEqual(half[basis]['expanded_CI'], (m['expanded_CI']+p['expanded_CI'])/2.)
         # Independently specified reference results per dry tonne, not copied formulas.
-        for realization, expected in [(0., 0.), (.1, 56.73), (.5, 283.65), (1., 567.3)]:
+        for realization, expected in [(0., 0.), (.1, 62.63), (.5, 313.15), (1., 626.31)]:
             result = avoided.calculate_avoided_emissions(self.system, include_decomposition=True,
                                                        methane_realization=realization)
             self.assertAlmostEqual(result['per_tonne_dry']['avoided_sargassum_decomposition_emissions'], expected, delta=.1)

@@ -20,24 +20,20 @@ import subprocess
 import sys
 import traceback
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / 'results'
 PREFIX = 'ash_content_sensitivity'
-BASELINE_ASH = .3207
+BASELINE_ASH = yaml.safe_load((ROOT / 'data' / 'att.yaml').read_text(encoding='utf-8'))[
+    'att']['feed_preparation']['presscake_ash_wt_frac_dry']
 UCLA_ASH = .167
 
 
 def dry_composition(ash_fraction):
     """Preserve organic component ratios; set the total dry mineral fraction."""
-    from biorefineries.ATT.utils import load_assumptions
-    if not math.isfinite(ash_fraction) or not 0 <= ash_fraction < 1:
-        raise ValueError('Ash must be a dry mass fraction in [0, 1)')
-    att = load_assumptions('att.yaml')['att']
-    key = att['feed_preparation']['presscake_feedstock_type']
-    base = load_assumptions('feedstock.yaml')['feedstock_type'][key]['dry_composition']
-    organic = sum(v for k, v in base.items() if k != 'Ash')
-    return {k: ash_fraction if k == 'Ash' else v * (1-ash_fraction) / organic
-            for k, v in base.items()}
+    from biorefineries.ATT.system import get_att_feed_dry_composition
+    return get_att_feed_dry_composition(ash_fraction)
 
 
 def run_case(ash_fraction, ree_enabled=True):
@@ -461,7 +457,7 @@ def _report(frame, cases, reproduction, provenance, failures):
         'Every ash/REE configuration runs in a fresh Python interpreter; no YAML patching or shared configuration mutation is used.',
         '## Where ash enters the model',
         '`data/feedstock.yaml` supplies the dry component fractions. `system.create_att_system` constructs the wet feed, '
-        'then partitions Ash into insoluble minerals, NaCl and KCl and optionally carves out REO. '
+        'then partitions the ash into insoluble minerals, NaCl, KCl and REO equivalent. '
         '`units/_att.ATTReactor._run` subtracts these inorganic species from its dry feed to obtain DAF, '
         'multiplies fixed gas yields by DAF, converts NaOH to carbonate and solves the residual organic surrogate. '
         'Its energy calculation retains the configured HHV per kg DAF. RS1 imposes the configured dry-feed char yield. '
@@ -469,7 +465,8 @@ def _report(frame, cases, reproduction, provenance, failures):
         '`analyses/tea.py` and `analyses/lca.py` use the recalculated designs, streams and utilities; '
         '`marine_tea.py` and `s3_industrial.py` supply the existing scenario-specific accounting.',
         '## Gas production',
-        'The independent screening factor is (1 - 0.167)/(1 - 0.3207) = 1.2262623. '
+        f'The independent DAF sensitivity factor is (1 − {UCLA_ASH:g})/(1 − {BASELINE_ASH:g}) '
+        f'= {(1-UCLA_ASH)/(1-BASELINE_ASH):.7f}. '
         'Raw dry gas excludes steam; raw wet gas includes reactor product water. Compressed product includes residual CH4/CO2 and any water. '
         'The flow called h2_product is a hydrogen-rich gas, not a pure-H2 separation product (PSA remains off).']
     if not frame.empty:
@@ -482,7 +479,7 @@ def _report(frame, cases, reproduction, provenance, failures):
             'Gas recovery remains 100% for H2 in this no-PSA flowsheet; gas pressure target and compressor efficiency remain fixed. '
             'The dry product mole fractions are 98.8902% H2, 1.09574% CH4 and 0.014062% CO2 (CO is zero). '
             'Raw wet reactor gas can decrease despite higher dry gas production, because the H/O closure changes reactor product water. '
-            'Consequently gas cooler and condenser loads need not follow the 22.63% dry-gas increase.',
+            'Gas cooler and condenser loads reflect both gas and water flows.',
             '## Chemical recycling and residue interactions',
             table(['ash_fraction','ree_enabled','fresh_NaOH_kgph','recycled_NaOH_kgph','CaOH2_kgph',
                    'Na2CO3_formed_kgph','Na2CO3_dissolution_kgph','CaCO3_kgph','salt_cake_kgph',
@@ -547,7 +544,7 @@ def _report(frame, cases, reproduction, provenance, failures):
             a = on[on.ash_fraction == BASELINE_ASH].iloc[0]
             b = on[on.ash_fraction == UCLA_ASH].iloc[0]
             percent = lambda key: 100*(b[key]/a[key]-1)
-            out += [f'For REE On, the direct 22.63% increase in DAF and dry gas contrasts with '
+            out += [f'For REE On, DAF changes {percent("DAF_kgph"):+.2f}%, alongside '
                     f'{percent("FCI_USD"):+.2f}% S1 FCI, {percent("gross_OPEX_USD_per_year"):+.2f}% gross OPEX, '
                     f'{percent("fresh_NaOH_kgph"):+.2f}% fresh NaOH, {percent("CaOH2_kgph"):+.2f}% lime, '
                     f'{percent("salt_cake_kgph"):+.2f}% salt cake and {percent("untracked_organics_kgph"):+.2f}% unresolved organics. '

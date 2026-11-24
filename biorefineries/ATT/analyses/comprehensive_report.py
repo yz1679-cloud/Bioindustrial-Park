@@ -1,16 +1,19 @@
 """Build an offline, current-runtime ATT S1/S2/S3 technical report.
 
 Run from the repository root with the project interpreter:
-  python -m biorefineries.ATT.analyses.comprehensive_report [--out DIRECTORY]   (default: results/avoided_emissions)
+  python -m biorefineries.ATT.analyses.comprehensive_report [--out DIRECTORY]
+The default HTML is in results/ and its companion files are in results/avoided_emissions/.
 No model inputs are modified; the output folder is regenerated in place (results/ is git-ignored).
 """
 import argparse
+from base64 import b64encode
 import csv
 from datetime import datetime, timezone
 import hashlib
 import importlib.metadata
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -21,6 +24,7 @@ from biorefineries.ATT.analyses.paths import output_dir
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 TEMPLATE = Path(__file__).with_name('comprehensive_report_template.html')
+REPORT_NAME = 'ATT_S1_S2_S3_Comprehensive_Report.html'
 
 
 def clean(x):
@@ -74,8 +78,11 @@ def _limits():
       ('Unresolved organics','ResidueCH / ResidueCHO close elemental balances; baseline fee and LCA impact are zero','Physical identity and fate pending further product-yield information from UCLA; heat of reaction is uncertain','Costs and GWP100 may be understated; direction of heat bias unknown','yes','after measurement'),
       ('CaCO3 and char permanence','Sargassum carbon in sold carbonate and char credited','Product fate and counterfactual not established','Net GWP100 may be too low','end-use and permanence evidence','only after decision'),
       ('Coproduct marketability','CaCO3 component and REO content sold without purification','Assumed sales of contained CaCO3 and REO at about 1.31% REO product grade lack buyer confirmation','MSP and net treatment cost may be too low','product characterization and buyer evidence','potentially'),
-      ('Dry / DAF yield transfer','Lab DAF gas yields applied to pressed feed with different ash','NaOH is confirmed per total dry feed; transfer of gas yields to higher-ash presscake remains uncertain','direction unknown','yes','after validation'),
+      ('Dry / DAF yield transfer','The revised table confirms H2 54.15, CH4 0.60 and CO2 0.77 mmol/g DAF. U2 applies the DAF mass once.','NaOH uses total dry feed. The H2 benchmark agrees with the simulated gas using native molecular weights.','The plant result still depends on transferring DAF gas yields to the modeled presscake','matched gas-run and presscake characterization','after validation'),
+      ('Organic composition and sulfur','The measured CHNS(O) inventory is compared to the original and updated chemical formulas and component masses','The 3.32 wt% DAF sulfur target exceeds the sulfur fraction of every modeled organic feed component. The existing protein sulfur and inert CharS surrogate cannot establish sulfur speciation or fate. Listed measured values sum to 99.98 wt% DAF at supplied precision.','The inventory difference and conditional beach-methane arithmetic are calculable. A chemically reconciled U2, storage, TEA and LCA case requires more data.','Matched organic/sulfate sulfur speciation and phase-resolved sulfur, carbon and product measurements','after validation'),
+      ('Native ash cations','The raw dry ICP assay is compared to native presscake Na and K carried as NaCl and KCl. Ca and Mg inside native ash are unrepresented.','Pressing can change soluble salt inventories. Si, Fe, Al, P and Cl were not measured.','Raw-to-presscake equivalent salt loads are a screening case. The model uses its existing salt and lumped mineral split inside 25% total dry ash.','Matched raw, presscake and pressed-liquor cations, counterions and mineral species','after validation'),
       ('Uncertain LCA burdens','REE reagents use provisional HCl and oxalic-acid factors; untracked residue treatment omitted','Reagent geography/form are uncertain and residue inventory incomplete','GWP100 may be too low','factor and fate data','yes'),
+      ('RO1 process emissions','The physical inventory tracks roaster CO2. Current LCA includes oxalic acid supply and keeps its existing zero direct fossil process emissions convention.','The inventory identifies a fossil contribution from oxalic acid decomposition.','This convention omits direct fossil RO1 CO2 from GWP100','Oxalic acid carbon origin and a separately approved accounting update','after review'),
       ('Waste lime','Waste lime assumed free and burden-free','Availability, transport, composition and burden not established','cost and GWP100 may be too low','site supply and assay','potentially'),
       ('S2 marine WHR','Idealized independent host mission; ATT receives incremental WHR only','Competing ship heat demands, exchanger costing and D0 heating-surface compatibility remain assumed; pump efficiency is flow-dependent','heat savings may be optimistic','ship load and utility measurements','after validation'),
       ('S3 industrial WHR','Scaled theoretical additive H1/H3 host heat; zero heat burden and purchase price','Independence and surplus after host heat integration are not site-verified; H3 Table 4 conflicts with Table 1 / Fig. 10 / text','savings may be optimistic','host heat and operating measurements','after validation'),
@@ -90,8 +97,9 @@ def _scientific_notes():
       ('Fresh-Sargassum moisture references', 'data/feedstock.yaml nlr_fresh specifies 85.7 wt% moisture (14.3% solids); the S3 energy figure retains 87.5 wt% (12.5% solids) solely as a legacy equivalent-mass reporting reference. They are not interchangeable measurements. The modeled ATT inlet is nlr_pressed at 76.3 wt% moisture (23.7% solids). None of these reporting conversions simulates upstream pressing or changes the process.', 'Dataset input versus retained illustrative reporting basis', 'data/feedstock.yaml nlr_fresh/nlr_pressed; analyses/s3_figures.py energy_basis_values'),
       ('LC1 experimental reagent basis', 'UCLA: 5 mL of 0.1 M HCl/g insoluble residue = 0.5 mol/kg; 0.42 mL of 0.1 M oxalic acid/g = 0.042 mol/kg. Insoluble ash is provisionally mapped to the whole water-insoluble ATT residue/char, not independently proven equivalent.', 'Experiment-supported; material-basis qualification', 'User-provided UCLA clarification; data/att.yaml att.downstream.ree_recovery; units/_att.py ATTReeLeach'),
       ('LC1 carbonate compensation and water', 'Additional HCl = 2 mol per mol residual Na2CO3 entering LC1. HCl solution carries water; oxalic solution water excludes the acid solute, and its tank uses the existing liquor once. scale_reagents_with_REE=False; reagent_excess=1.2 does not increase the baseline dose; precipitate_wash_efficiency=0.', 'Confirmed implemented calculation', 'units/_att.py ATTReeLeach._run, water_demand_kgph and _design'),
-      ('LC1 recovery validation', 'The 60% target is a transferred performance assumption, not validated for the low-concentration case by a calculated leaching pH. Confirm reagent concentration, insoluble-material basis and updated recovery data with UCLA before manuscript submission.', 'Engineering assumption requiring experiment', 'data/att.yaml att.downstream.ree_recovery.overall_recovery; units/_att.py ATTReeLeach'),
-      ('REE feed loading', '737 ppm elemental TREE is assumed already-enriched dry Sargassum. The separate 1.4 mg/L divided by 2.5 g dry seaweed/L gives theoretical 0.56 mg/g = 560 ppm wastewater-derived TREE loading; this is not independently measured uptake. Capture/soaking equipment is outside the modeled boundary.', 'Assumed enriched feed and theoretical loading', 'data/att.yaml att.downstream.ree_recovery; units/_att.py ATTReeLeach'),
+      ('LC2 overall recovery', 'REE On recovers 60% of incoming dry presscake TREE. The existing oxalic acid dose is checked for sufficiency. Remaining TREE is retained as oxide equivalent in the solid residue.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery.overall_recovery; units/_att.py ATTReePrecipitation'),
+      ('UCLA elemental assays', 'The measured CHNS(O) and raw-feed ICP compositions were evaluated in the experimental comparison. Full incorporation into the active model requires sulfur and mineral speciation and data on how elements partition during pressing and treatment. The model retains its existing organic species and ash split.', 'Assay comparison and implementation limits', 'Organic CHNS(O) and native ash cation comparison tables'),
+      ('REE feed loading', '737 mg elemental TREE/kg total dry presscake in both REE configurations. The oxide equivalent is included in the insoluble part of total ash. The modeled boundary begins with delivered presscake.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery; system.py create_att_system'),
       ('REE grade and oxide basis', 'TREE is elemental rare-earth mass; REO is oxide-equivalent mass using REO/TREE=1.169. The approximately 1.3 wt% TREE low-concentration experimental product differs from the modeled 1.31 wt% REO (about 1.121 wt% TREE). Confirm the element-specific oxide conversion and product assay.', 'Experimental/model basis discrepancy disclosed', 'User-provided UCLA clarification; data/att.yaml product_REO_wt_frac and REO_per_TREE'),
       ('REE sales and Nd references', 'Contained REO is priced at $35/kg, not total low-grade product mass; its saleability and upgrading costs are unverified. The high-concentration Nd experiment (approximately 98.8% Nd2O3) and nd_soak_data are reference-only; they do not set baseline product purity.', 'Revenue assumption; inactive Nd reference', 'data/tea.yaml prices.REO; data/att.yaml nd_soak_data'),
       ('Roasting and residue yield', 'RO1 roasts the precipitate at 900 C using the existing 45% heat-loss assumption. The 0.15 kg/kg dry-feed insoluble-residue yield is a provisional interpretation of the experimental 10–20% range; sample-preparation conditions need not represent 500 C ATT.', 'Experiment-supported with operating-condition qualification', 'data/att.yaml att.downstream.char and ree_recovery; units/_att.py ATTReeRoaster'),
@@ -108,8 +116,12 @@ def _scientific_notes():
 
 def _inactive_reason(row):
     key = row['parameter'].lower()
-    if 'legacy' in key or 'indicative_gwp100' in key:
+    if 'legacy' in key or 'indicative_gwp100' in key or key.endswith(('wastewater_tree_mg_per_l', 'seaweed_dose_g_per_l')):
         return 'Historical / indicative reference; not an active design input or baseline emission factor'
+    if key.startswith('feedstock_type.nlr_pressed.') and key.endswith(('ash_wt_frac_dry', 'vs_ts', 'dry_composition.ash')):
+        return 'NLR source assay and press-scale reference; ATT uses the presscake ash in att.yaml'
+    if 'element_assay' in key or 'cation_assay' in key:
+        return 'Comparison assay; excluded from simulated feed composition'
     if 'psa' in key and not key.endswith('psa_enabled'):
         return 'PSA disabled in all six cases; sensitivity/reference setting only'
     if 'tail_gas' in key or 'offgas' in key:
@@ -147,7 +159,7 @@ def carbon_credit_breakdown(system):
     return result
 
 
-def collect(include_avoided_emissions=True):
+def collect(include_avoided_emissions=True, audit_snapshot=None):
     """Recompute model cases and collect explicit source ledgers without changing assumptions."""
     from biorefineries.ATT.analyses import treatment_report, scenarios, inventory, marine_tea, marine_lca, marine_whr, tea, headline_results
     from biorefineries.ATT.analyses.s3_industrial import run as s3_run
@@ -194,6 +206,8 @@ def collect(include_avoided_emissions=True):
                     chemicals=inventory.get_att_chemical_ledger(sys),
                     utilities=inventory.get_att_purchased_utilities(sys),
                     unit_energy=inventory.get_att_unit_energy(sys))
+        if audit_snapshot is not None:
+            snap['audit'] = audit_snapshot(sys)
         ref = marine_tea.s1_reference(sys)
         _, hours, load = marine_tea.operating_mode()
         marine, whr = marine_tea.evaluate_case(sys, ref, 'S2', sources=('jacket','scavenge','exhaust'), hours=hours, load=load)
@@ -395,6 +409,7 @@ def tables(data):
                 contributor='Avoided conventional mixed REO production',
                 emission_category='Potential REO avoided production (hypothetical substitution)',
                 kgCO2e_per_kg_H2=-r['avoided_reo_production_emissions'],counted_in_original_CI=False))
+    result.update(data.get('experimental_parameters', {}))
     return result
 
 
@@ -509,7 +524,7 @@ def _write_ree_tea_review(out, data):
     d=delta[0]
     lines+=['',f"S1 screening arithmetic: {d['delta_gross_opex_usd_per_year']:.2f} - {d['delta_coproduct_revenue_usd_per_year']:.2f} + {d['delta_screening_capital_usd_per_year']:.2f} = {d['delta_net_treatment_cost_usd_per_year']:.2f} USD/year, or {d['screening_cost_change_usd_per_kg_H2']:.8f} USD/kg H2. This is not the DCF MSP increment ({d['delta_msp_usd_per_kg_H2']:.8f} USD/kg H2).",
             '',f"REO revenue is {on['reo_revenue_usd_per_year']:.2f} USD/year. Removing only REO revenue, leaving physical operations and all costs intact, raises S1 REE-On MSP from {on['dcf_msp_usd_per_kg_H2']:.8f} to {on['msp_without_reo_revenue']:.8f} USD/kg H2. The effect is revenue / annual hydrogen = {on['reo_revenue_usd_per_year']/on['h2_kg_per_year']:.8f} USD/kg H2. The same credit is verified independently for S2 and S3. CaCO3 credit is checked the same way while retaining the non-saleable cake disposal charge.",
-            '', 'The additional REE equipment is LC1 and RO1 including their owned auxiliaries. Other process equipment changes explain the remainder of the FCI increment; the unit-by-unit installed costs and explicit scenario adjustments are exported in ree_equipment_costs.csv. S2 applies its existing 1.25 floating process multiplier and labor treatment; WHR is added after that multiplier. S3 uses the same industrial WHR increment in both REE cases.',
+            '', 'The additional REE equipment is LC1, LC2 and RO1, including their owned auxiliaries. Other process equipment changes explain the remainder of the FCI increment. The unit-by-unit installed costs and explicit scenario adjustments are exported in ree_equipment_costs.csv. S2 applies its existing 1.25 floating process multiplier and labor treatment, with WHR added after that multiplier. S3 uses the same industrial WHR increment in both REE cases.',
             '', 'The six horizontal cost stacks are annualized screening costs in million USD/year: materials + utilities/energy + waste treatment/disposal + fixed OPEX + FCI × CRF, with coproduct revenue shown separately as a negative credit. Gross OPEX is before coproduct credits but after actual WHR utility savings. Net OPEX = gross OPEX - coproduct revenue; net treatment cost = net OPEX + screening capital. H2 sales are excluded from screening costs. The three increment stacks use the same basis for On minus Off. DCF MSP is displayed separately.',
             '', 'DCF assumptions remain 10% IRR, 20 operating years (2026–2046), MACRS7 depreciation, 21% income tax, construction spending 40%/60%, 5% working capital recovered at project end, 60% debt at 8% over 10 years, and a 3-month startup with FOC 100%, VOC 50% and sales 50%. The startup FOC profile differs from sales/VOC. Depreciation affects taxable earnings rather than being added to OPEX. The DCF includes timed construction, debt payments and taxes; the screening CRF does not enter the DCF as another cost. No additional replacement capital is triggered by REE On in these cases.',
             '', 'The following audit uses the actual discounted cash-flow columns and operating/sales startup profiles, normalized by discounted hydrogen. It is an additive DCF check to solver tolerance, not an allocation of a fitted capital residual. Small residual NPVs are below one dollar.',
@@ -525,7 +540,32 @@ def _write_ree_tea_review(out, data):
     (out/'REE_TEA_VERIFICATION.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
 
 
-def write_report(out, data):
+def write_html(html_path, out, data, all_tables, *, s3_detail=None):
+    """Render the HTML using existing case data, tables, and companion graphics."""
+    html = TEMPLATE.read_text(encoding='utf-8')
+    if 'avoided_emissions' in data:
+        from biorefineries.ATT.analyses.avoided_emissions import report_section
+        sensitivity = b64encode((out/'potential_decomposition_sensitivity.png').read_bytes()).decode('ascii')
+        html = html.replace('<!--__ATT_CREDIT_DETAILS__-->', report_section(data, sensitivity))
+        if s3_detail is None:
+            from biorefineries.ATT.analyses.s3_figures import render_html
+            s3_detail = render_html(data, all_tables)
+        html = html.replace('<!--__ATT_S3_DETAIL_TAB__-->',
+            '<button id="tab-S3-detail" role="tab" aria-controls="panel-S3-detail" aria-selected="false" '
+            'tabindex="-1" data-tab="S3-detail"><i class="dot s3" aria-hidden="true"></i>S3 Detailed Analysis</button>')
+        html = html.replace('<!--__ATT_S3_DETAIL_PANEL__-->',
+            '<section id="panel-S3-detail" class="scenario-panel s3" role="tabpanel" '
+            'aria-labelledby="tab-S3-detail" tabindex="0" hidden>'+s3_detail+'</section>')
+    if html_path.parent.resolve() != out.resolve():
+        support = Path(os.path.relpath(out, html_path.parent)).as_posix()
+        html = re.sub(r'href="([a-zA-Z0-9_]+\.(?:csv|md))"', lambda m: f'href="{support}/{m[1]}"', html)
+    payload=clean(dict(data, tables=all_tables))
+    encoded=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(',',':')).replace('</','<\\/')
+    html = html.replace('/*__ATT_DATA__*/', 'const ATT_DATA = '+encoded+';')
+    html_path.write_text(html,encoding='utf-8')
+
+
+def write_report(out, data, *, html_path=None, supplemental_pdf=False):
     out=Path(out)
     if 'avoided_emissions' in data:
         # Opt-in artifacts must never overwrite the original comprehensive report.
@@ -545,14 +585,11 @@ def write_report(out, data):
     out.mkdir(parents=True,exist_ok=True)
     all_tables['report_qc']=qc
     for name, rows in all_tables.items(): _save_csv(out/(name+'.csv'),rows)
-    payload=clean(dict(data, tables=all_tables))
-    encoded=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(',',':')).replace('</','<\\/')
-    html=TEMPLATE.read_text(encoding='utf-8').replace('/*__ATT_DATA__*/', 'const ATT_DATA = '+encoded+';')
     if 'avoided_emissions' in data:
-        from biorefineries.ATT.analyses.avoided_emissions import report_section
-        section = report_section(data)
-        html = html.replace('<!--__ATT_CREDIT_DETAILS__-->', section)
-    (out/'ATT_S1_S2_S3_Comprehensive_Report.html').write_text(html,encoding='utf-8')
+        from biorefineries.ATT.analyses.avoided_emissions import _write_outputs
+        _write_outputs(out, data, include_pdf=supplemental_pdf)
+    html_path = Path(html_path) if html_path is not None else out/REPORT_NAME
+    write_html(html_path, out, data, all_tables)
     (out/'provenance.json').write_text(json.dumps(data['provenance'],indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
     (out/'report_qc.json').write_text(json.dumps(dict(status='PASS',passed=len(qc),failed=0,checks=qc),indent=2)+'\n',encoding='utf-8')
     _write_ree_tea_review(out,data)
@@ -583,13 +620,34 @@ def write_report(out, data):
     return out
 
 
+def collect_release(experimental_baseline=None):
+    """Collect current cases and include the saved experimental baseline when available."""
+    if experimental_baseline is None:
+        default = output_dir('validation', root=ROOT / 'results') / 'experimental_parameters' / 'baseline' / 'snapshot.json'
+        if not default.is_file():
+            return collect()
+        experimental_baseline = default
+    from biorefineries.ATT.analyses import experimental_parameters
+    original = experimental_baseline.read_bytes()
+    data = collect(audit_snapshot=experimental_parameters.process_snapshot)
+    data['experimental_parameters'] = experimental_parameters.compare(json.loads(original), data)
+    source = ROOT / 'analyses' / 'experimental_parameters.py'
+    data['provenance']['input_sha256'][source.relative_to(REPO).as_posix()] = hashlib.sha256(source.read_bytes()).hexdigest()
+    data['provenance']['experimental_baseline'] = dict(
+        path=str(experimental_baseline.resolve()), sha256=hashlib.sha256(original).hexdigest())
+    return data
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--out',type=Path,help='output directory within results/avoided_emissions')
     p.add_argument('--verify-tests',action='store_true',help='Run the full ATT suite and record its output in the release bundle')
     p.add_argument('--reference-report',type=Path,help='Previous HTML used for comparison; recorded by path and SHA-256')
+    p.add_argument('--experimental-baseline', type=Path,
+                   help='Override the saved six-case JSON snapshot for the experimental comparison')
     args=p.parse_args()
     out=args.out or output_dir('avoided_emissions', root=ROOT/'results')
+    html_path = out/REPORT_NAME if args.out else ROOT/'results'/REPORT_NAME
     verification={}
     if args.verify_tests:
         print('Running full ATT test suite...',flush=True)
@@ -602,7 +660,7 @@ def main():
         count=re.search(r'Ran (\d+) tests?',run.stdout)
         verification=dict(test_result=f"PASS ({count.group(1) if count else 'unknown count'} tests)",test_log=run.stdout)
     print('Collecting current ATT cases...',flush=True)
-    data=collect()
+    data=collect_release(args.experimental_baseline)
     if args.reference_report:
         ref=args.reference_report.resolve()
         reference=json.loads(re.search(r'const ATT_DATA = (.*?);\s*const \$=',ref.read_text(encoding='utf-8'),re.S).group(1))
@@ -612,9 +670,7 @@ def main():
                 raise ValueError('Economic result differs from reference report; review before publishing revision')
         data['provenance']['reference_report']=dict(path=str(ref),sha256=hashlib.sha256(ref.read_bytes()).hexdigest(),six_case_MSPs_unchanged=True)
     data['verification']=verification
-    result=write_report(out,data)
-    from biorefineries.ATT.analyses.avoided_emissions import _write_outputs
-    _write_outputs(out, data)
-    print('Saved',result.resolve())
+    write_report(out, data, html_path=html_path)
+    print('Saved',html_path.resolve())
 
 if __name__=='__main__': main()
