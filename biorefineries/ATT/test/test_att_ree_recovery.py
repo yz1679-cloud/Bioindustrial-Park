@@ -59,6 +59,15 @@ class TestREERecovery(unittest.TestCase):
                 for element, error in unit.atomic_balance_error().items():
                     self.assertAlmostEqual(error, 0.0, delta=1e-7, msg=element)
 
+    def test_purchased_naoh_gwp_counts_all_boundary_feeds_once(self):
+        overrides = scen.lca_overrides()
+        lca.apply_att_gwp(self.sys, overrides={**overrides, "NaOH": 0.0})
+        without_naoh = self.sys.get_net_impact(lca.KEY)
+        applied = lca.apply_att_gwp(self.sys, overrides=overrides)
+        purchased_kgph = sum(float(feed.imass["NaOH"]) for feed in self.sys.feeds)
+        expected = purchased_kgph * self.sys.operating_hours * applied["factors"]["NaOH"]
+        self.assertAlmostEqual(self.sys.get_net_impact(lca.KEY) - without_naoh, expected, delta=1e-6)
+
     def test_parallel_tanks_charge_full_flow_auxiliaries_once(self):
         units = inv._units(scen.create(ree_recovery=True))
         for ID in ("LC1", "LC2"):

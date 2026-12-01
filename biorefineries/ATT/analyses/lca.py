@@ -55,7 +55,8 @@ _LCA = load_assumptions("lca.yaml")["lca"]
 KEY = _LCA["impact_key"]
 _EF = _LCA["emission_factors"]
 _MW = {"NaOH": 39.99711, "Na2CO3": 105.9888, "H2SO4": 98.07848, "H2O": 18.01528}
-_FEED_FACTORS = {"fresh_naoh_solid": ("NaOH", "NaOH"), "dissolution_water": ("Water", "water_supply"),
+_FEED_FACTORS = {"fresh_naoh_solid": ("NaOH", "NaOH"), "leachate_naoh": ("NaOH", "NaOH"),
+                 "dissolution_water": ("Water", "water_supply"),
                  "scrubber_makeup_water": ("Water", "water_supply"),
                  "f2_wash_water": ("Water", "water_supply"), "f1_wash_water": ("Water", "water_supply")}
 _STAGES = {
@@ -261,13 +262,13 @@ def get_att_gwp_contributions(sys, applied):
                          GWP_kgCO2e_per_kg_dry=gwp_yr / dry_yr, GWP_kgCO2e_per_kg_H2=gwp_yr / h2_yr,
                          source=source))
 
-    naoh = s["fresh_naoh_solid"]
+    naoh = [s[ID] for ID in ("fresh_naoh_solid", "leachate_naoh") if ID in s]
     # C1 lime and the CO2-scrubber lime carry the same factor (apply_att_gwp); both are in this line.
     limes = [s[ID] for ID in ("lime", "scrubber_lime") if ID in s]
     waters = [s[ID] for ID in ("dissolution_water", "scrubber_makeup_water", "f2_wash_water",
                                                       "f1_wash_water") if ID in s]
-    add("NaOH makeup", naoh.F_mass * hours, "kg", f["NaOH"], "kg CO2e/kg", naoh.get_impact(KEY) * hours,
-        _EF["NaOH"]["source"])
+    add("NaOH makeup", sum(n.F_mass for n in naoh) * hours, "kg", f["NaOH"], "kg CO2e/kg",
+        sum(n.get_impact(KEY) for n in naoh) * hours, _EF["NaOH"]["source"])
     add("Ca(OH)2", sum(l.imass["CaOH2"] for l in limes) * hours, "kg", f[applied["lime_source"]], "kg CO2e/kg",
         sum(l.get_impact(KEY) for l in limes) * hours,
         f"{applied['lime_source']}: {_EF[applied['lime_source']]['source']}")
@@ -380,6 +381,8 @@ def get_att_gwp_by_unit(sys, applied):
             g += hu.duty * value if basis == "kJ" else hu.flow * hu.agent.MW * value
         totals[unit.ID] = g * hours
     totals["M1"] += s["fresh_naoh_solid"].get_impact(KEY) * hours
+    if "leachate_naoh" in s:
+        totals["LC1"] += s["leachate_naoh"].get_impact(KEY) * hours
     totals["C1"] += s["lime"].get_impact(KEY) * hours
     totals["D1"] += s["dissolution_water"].get_impact(KEY) * hours
     items = {item.name: item.impact() for item in sys.process_impact_items[KEY]}
@@ -522,8 +525,8 @@ def get_att_lca_data_gaps(sys, applied):
         ("REE reagent oxalic acid", "PROVISIONAL FACTOR IN NET" if f["oxalic_acid"] else "LEGACY ZERO FACTOR",
          oxalic_kg_per_kg_dry * f["oxalic_acid"],
          "Spain plant-data LCA; product hydrate form and allocation must be verified", "MEDIUM"),
-        ("REE leach water and leachate NaOH", "NO FACTOR: counted as 0; zero flow in the baseline", float("nan"),
-         "the leach water is condensate and the leachate NaOH is recycled; the water and NaOH factors exist but are not applied to these streams", "LOW"),
+        ("REE leach water", "NO FACTOR: counted as 0; zero fresh flow in the baseline", float("nan"),
+         "condensate supplies the baseline leach water; the water-supply factor is not applied to fresh leach water", "LOW"),
         ("Untracked organic residue (att_residue_untracked)", "NO SINK, no cost and no impact", untracked_CO2_per_kg_dry,
          "indicative: its carbon as CO2 if fully oxidized (biogenic, not counted); CH4 from degradation, or a landfill storage credit, "
          "are not quantified", "HIGH"),

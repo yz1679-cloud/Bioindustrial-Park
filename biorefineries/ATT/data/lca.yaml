@@ -225,7 +225,7 @@ lca:
     f2_wash_water: "emission_factors.water_supply (Zib et al. 2021); zero flow in the baseline."
     scrubber_makeup_water: "emission_factors.water_supply (Zib et al. 2021)."
     leach_water: "OPEN GAP: no factor (counts as 0); zero flow in the baseline because condensate is used."
-    leachate_naoh: "OPEN GAP: no factor (counts as 0) although emission_factors.NaOH exists; zero flow in the baseline."
+    leachate_naoh: "emission_factors.NaOH, applied to fresh solid NaOH supplied to LC1."
     fresh_hcl: "Provisional EPD-derived 31% solution factor, emission_factors.HCl_31; former baseline 0 via factor override."
     fresh_oxalic_acid: "Provisional industrial LCA proxy, emission_factors.oxalic_acid; product hydrate basis unverified; former baseline 0 via factor override."
     h2_product: "Functional unit (1 kg H2); the product gas also holds CH4, CO and CO2, which are not credited."

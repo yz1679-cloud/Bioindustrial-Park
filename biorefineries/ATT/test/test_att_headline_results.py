@@ -34,7 +34,8 @@ class TestHeadlineResults(unittest.TestCase):
         close(self, self.industrial["used_average_kW"], 12536.38, 5e-3, "recovered heat")
 
     def test_s3_net_gwp(self):
-        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 6.19297256, 0.08, "S3 GWP")
+        # Includes upstream emissions from fresh NaOH supplied to LC1.
+        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 6.22851652, 0.08, "S3 GWP")
 
     def test_treatment_cost_per_tonne_wet_presscake(self):
         expected = {"S1": 30.972, "S2": 34.752, "S3": 24.232}
@@ -49,7 +50,7 @@ class TestHeadlineResults(unittest.TestCase):
 
     def test_hydrogen_benchmarks(self):
         # S3 treatment cost and GWP per dry tonne with the benchmark displacement credits.
-        expected = {"Gray": (-20.56, -254.37), "Blue": (-61.50, 220.47), "Green": (-388.97, 457.90)}
+        expected = {"Gray": (-20.56, -251.46), "Blue": (-61.50, 223.38), "Green": (-388.97, 460.81)}
         for name, (cost, gwp) in expected.items():
             self.assertAlmostEqual(self.benchmarks[name]["treatment_cost_USD_per_t"], cost, delta=10.0, msg=name)
             self.assertAlmostEqual(self.benchmarks[name]["treatment_GWP_kg_per_t"], gwp, delta=100.0, msg=name)

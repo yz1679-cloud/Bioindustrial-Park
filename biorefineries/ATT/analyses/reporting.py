@@ -650,7 +650,8 @@ def _lca_register(contributions, applied):
              "Process water (D1)": "Zib et al. 2021", "Wastewater treatment": "Zib et al. 2021",
              "Purge neutralization (H2SO4)": "GREET (version not stated in repository)",
              "Landfill: solid residues": "EPA WARM v15, 2019"}
-    coverage = {"NaOH makeup": "BioSTEAM stream CF (fresh_naoh_solid)", "Ca(OH)2": "BioSTEAM stream CF (lime)",
+    coverage = {"NaOH makeup": "BioSTEAM stream CF (fresh_naoh_solid and leachate_naoh when present)",
+                "Ca(OH)2": "BioSTEAM stream CF (lime)",
                 "Process water (D1)": "BioSTEAM stream CF (dissolution_water)",
                 "Natural gas U2: combustion": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
                 "Natural gas U2: upstream supply": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
@@ -1199,7 +1200,8 @@ def _consistency(sys, tea_result, contributions, utilities):
         ("H2 product for MSP = LCA functional-unit basis [kg/yr]", float(s["h2_product"].imass["H2"]) * hours,
          c["TOTAL (System.get_net_impact)"]["GWP_kgCO2e_per_kg_dry"] / c["TOTAL (System.get_net_impact)"][
              "GWP_kgCO2e_per_kg_H2"] * dry * hours),
-        ("NaOH: TEA purchase = LCA activity [kg/kg dry]", float(s["fresh_naoh_solid"].F_mass) / dry,
+        ("NaOH: TEA purchase = LCA activity [kg/kg dry]",
+         sum(float(s[ID].imass["NaOH"]) for ID in ("fresh_naoh_solid", "leachate_naoh") if ID in s) / dry,
          c["NaOH makeup"]["activity_per_kg_dry"]),
         ("Ca(OH)2: TEA purchase = LCA activity [kg/kg dry]",
          sum(float(s[ID].imass["CaOH2"]) for ID in ("lime", "scrubber_lime") if ID in s) / dry,
