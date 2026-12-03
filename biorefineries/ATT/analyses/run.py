@@ -98,6 +98,7 @@ def export_figures(out, formats=("svg", "png")):
     """BioSTEAM's own flowsheet diagram of the S1 and S2 systems at their capacity (S2 is the S1 process)."""
     import biosteam as bst
     from biorefineries.ATT.analyses import scenarios as scen
+    from biorefineries.ATT.analyses.process_diagram import export
 
     out = os.fspath(out)
     os.makedirs(out, exist_ok=True)
@@ -109,7 +110,7 @@ def export_figures(out, formats=("svg", "png")):
             system = scen.create(spec, ree_recovery=ree)
             for fmt in formats:
                 file = os.path.join(out, f"{key}{suffix}_flowsheet")
-                system.diagram(kind="thorough", file=file, format=fmt, number=True, label=True)
+                export(system, f"{file}.{fmt}")
                 print(f"{spec['short']}{' with REE recovery' if ree else ''} diagram written to {file}.{fmt}")
 
 

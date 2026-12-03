@@ -87,6 +87,7 @@ def _limits():
       ('S2 marine WHR','Idealized independent host mission; ATT receives incremental WHR only','Competing ship heat demands, exchanger costing and D0 heating-surface compatibility remain assumed; pump efficiency is flow-dependent','heat savings may be optimistic','ship load and utility measurements','after validation'),
       ('S3 industrial WHR','Scaled theoretical additive H1/H3 host heat; zero heat burden and purchase price','Independence and surplus after host heat integration are not site-verified; H3 Table 4 conflicts with Table 1 / Fig. 10 / text','savings may be optimistic','host heat and operating measurements','after validation'),
       ('Internal HXN','Corrected pressurized liquid-water proxy for U3D sensible regeneration heating','A practical installed network remains an engineering assumption','no retained historical 2.8% error assumption','engineering design','only after new evidence'),
+      ('C1 and EC1 electrolyte properties','C1 uses the infinite-dilution aqueous reference at 70 °C. EC1 uses native component enthalpies.','Concentrated liquor excess enthalpy and aqueous crystallization heat remain unresolved.','The historical 90 °C screening does not bound the uncertainty at 70 °C.','Calorimetry or validated electrolyte interaction data','after validation'),
       ('Dependency and historical results','Live runtime and source hashes recorded','Frozen results use different dependency context','comparison can mislead','no','compatibility work if required')]]
 
 
@@ -106,7 +107,7 @@ def _scientific_notes():
       ('Wet waste carbide lime', 'Paste: 40 wt% water, 60 wt% dry solids, with 92 wt% Ca(OH)2 in those solids; wet-basis Ca(OH)2 = 0.60 × 0.92 = 55.2 wt%. Both C1 lime and scrubber_lime are included. Zero purchase price and upstream burden follow the waste cut-off assumption; composition, supply, transport and handling remain preliminary.', 'Engineering composition and boundary assumptions', 'data/att.yaml att.downstream.waste_lime; analyses/tea.py _apply_prices; analyses/lca.py apply_att_gwp'),
       ('CaCO3 sales and storage', 'Keep 88% causticization and the simulated cake composition. UCLA clean-laboratory 97% CaCO3 is a comparison, not an imposed plant purity. Revenue uses contained CaCO3; non-saleable cake is disposed. Baseline LCA assumes permanent storage of eligible feed-derived carbon in cakes and char; end use and permanence are not established.', 'Experimental conversion; product and permanence assumptions', 'data/att.yaml; analyses/tea.py caco3_sales_accounting; analyses/lca.py get_att_stored_carbon_credit'),
       ('U2, PSA and internal wash water', 'U2 uses its simulated enthalpy balance; historical 10423.77 kJ/kg dry is inactive. PSA is disabled in all six cases; gas mass differs from H2 component mass. F2 wash liquor recycles internally to D1 and is not directly discharged as wastewater.', 'Confirmed active flowsheet; legacy reference excluded', 'units/_att.py ATTReactor; system.py create_att_system; data/att.yaml gas_treatment.psa_enabled and f2_washing'),
-      ('Common HXN correction', 'The U3D regeneration proxy is pressurized above the saturation pressure at its maximum temperature to preserve liquid sensible heating during HXN flashes. Signed residual heating utilities exclude coolers.', 'Correction present in current source', 'units/_att.py ATTMolecularSieve._design; analyses/marine_whr.py s1_heat_sinks; analyses/industrial_whr.py audit_hxn_enthalpy'),
+      ('C1 temperature and HXN correction', 'C1 operates at 70 °C. The HXN uses equilibrium wet-gas states, sensible carriers above saturation pressure, isothermal latent carriers, and enthalpy and vapor-quality convergence. Residual steam retains each exchanger efficiency. The independent EC1 and RC1 setpoints remain 90 °C.', 'Current operating basis and verified thermal correction', 'scenario_docs/HEAT_RECOVERY.md; units/_heat_recovery.py; units/_att.py'),
       ('S2 boundary and pumps', 'Idealized host vessel has an independent primary mission; ATT is ancillary. At 75% engine load and 7920 h/year, propulsion emissions are not allocated to ATT; incremental WHR power and burdens are included. YAML pump_efficiency=0.70 is reference-only; active BioSTEAM pump and motor efficiencies depend on flow.', 'Accepted scenario assumptions and confirmed pump behavior', 'data/marine_whr.yaml; analyses/marine_whr.py _pump; analyses/marine_lca.py'),
       ('S3 source scaling', 'Assume the historical 120000 tons/year means U.S. short tons: 120000 × 0.90718474 = 108862.1688 metric t/year. Relative to the paper reference of 120000 metric t/year this gives 0.90718474 at equal 7920 h/year and full utilization. This is host-capacity scaling, not ATT-demand scaling; the ton subtype is not established by the historical source.', 'Explicit unit-conversion and host-transfer assumption', 'analyses/industrial_whr.py industrial_sources; scenario_docs/ATT_S3_DESIGN_BASIS.md'),
       ('S3 H3 discrepancy and host surplus', 'Prior supplied-PDF review records H3 800→40 C in Table 1, Fig. 10 and text (5.17 kW/K × 760 K ≈ 3.93 MW), versus 800→400 C in Table 4. The current 800→40 C interpretation follows the former mutually consistent values. H1/H3 are treated as additive; independence and availability after the host complex uses heat are not site-verified.', 'Documented literature discrepancy and host assumption', 'Wang et al. 2025 DOI 10.1016/j.psep.2025.107306; scenario_docs/ATT_S3_DESIGN_BASIS.md Literature interpretation'),
@@ -164,6 +165,7 @@ def collect(include_avoided_emissions=True, audit_snapshot=None):
     from biorefineries.ATT.analyses import treatment_report, scenarios, inventory, marine_tea, marine_lca, marine_whr, tea, headline_results
     from biorefineries.ATT.analyses.s3_industrial import run as s3_run
     from biorefineries.ATT.analyses.breakdown import build_att_breakdown
+    from biorefineries.ATT.analyses.release_tables import thermal_snapshot
     fu, balances, carbon, pseudo = treatment_report.run()
     details = {}
     avoided_rows = []
@@ -205,7 +207,7 @@ def collect(include_avoided_emissions=True, audit_snapshot=None):
                     unit_balances=inventory.get_att_unit_balances(sys),
                     chemicals=inventory.get_att_chemical_ledger(sys),
                     utilities=inventory.get_att_purchased_utilities(sys),
-                    unit_energy=inventory.get_att_unit_energy(sys))
+                    unit_energy=inventory.get_att_unit_energy(sys), **thermal_snapshot(sys))
         if audit_snapshot is not None:
             snap['audit'] = audit_snapshot(sys)
         ref = marine_tea.s1_reference(sys)
@@ -236,8 +238,8 @@ def collect(include_avoided_emissions=True, audit_snapshot=None):
     import sys
     versions['python']=sys.version.split()[0]
     inputs = list((ROOT/'data').glob('*.yaml')) + [ROOT/'analyses'/x for x in ('inventory.py','marine_lca.py','treatment_report.py','functional_unit.py','s3_industrial.py','industrial_whr.py','marine_tea.py','marine_whr.py','tea.py','lca.py','breakdown.py','scenarios.py','reporting.py','validation.py','comprehensive_report.py','comprehensive_report_template.html')]
-    inputs += [ROOT/'system.py',ROOT/'_chemicals.py',ROOT/'units'/'_att.py']
-    inputs += [ROOT/'analyses'/'ree_tea_cases.py']
+    inputs += [ROOT/'system.py',ROOT/'_chemicals.py',ROOT/'units'/'_att.py',ROOT/'units'/'_heat_recovery.py']
+    inputs += [ROOT/'analyses'/name for name in ('ree_tea_cases.py','release_tables.py','process_diagram.py','thermodynamics.py')]
     if include_avoided_emissions:
         inputs += [ROOT/'analyses'/'avoided_emissions.py', ROOT/'analyses'/'s3_figures.py', ROOT/'analyses'/'paths.py']
     provenance = git_provenance()
@@ -245,7 +247,7 @@ def collect(include_avoided_emissions=True, audit_snapshot=None):
                       input_sha256={str(p.relative_to(REPO)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs})
     provenance['verified_corrections_present'] = dict(
         LC1_acid_and_solution_water='units/_att.py ATTReeLeach: carbonate HCl = 2 × Na2CO3; oxalic solute subtracted from solution water; no repeated tank water',
-        common_HXN='units/_att.py ATTMolecularSieve: liquid-water proxy pressure exceeds saturation pressure',
+        common_HXN='ATT equilibrium state checks, consistent latent-water enthalpy, thermal recycle convergence and signed residual utility accounting',
         marine_heating_inventory='analyses/marine_whr.py s1_heat_sinks: signed steam residuals and all positive heating utilities',
         S3='analyses/industrial_whr.py and s3_industrial.py: existing H1/H3 source and steam-displacement calculations')
     assumptions = _assumptions()
@@ -410,6 +412,9 @@ def tables(data):
                 emission_category='Potential REO avoided production (hypothetical substitution)',
                 kgCO2e_per_kg_H2=-r['avoided_reo_production_emissions'],counted_in_original_CI=False))
     result.update(data.get('experimental_parameters', {}))
+    from biorefineries.ATT.analyses.release_tables import tables as release_tables
+    if all('hxn_matches' in d['base'] for d in data['details'].values()):
+        result.update(release_tables(data))
     return result
 
 
@@ -543,6 +548,11 @@ def _write_ree_tea_review(out, data):
 def write_html(html_path, out, data, all_tables, *, s3_detail=None):
     """Render the HTML using existing case data, tables, and companion graphics."""
     html = TEMPLATE.read_text(encoding='utf-8')
+    if data.get('release_artifacts'):
+        html = html.replace('<!--__ATT_RELEASE_ARTIFACTS__-->',
+            '<p class="note"><a href="process_ree_on.svg">REE On process diagram</a> · '
+            '<a href="process_ree_off.svg">REE Off process diagram</a> · '
+            '<a href="ATT_Model_Audit.xlsx">Formula-linked material, energy, TEA and LCA audit workbook</a></p>')
     if 'avoided_emissions' in data:
         from biorefineries.ATT.analyses.avoided_emissions import report_section
         sensitivity = b64encode((out/'potential_decomposition_sensitivity.png').read_bytes()).decode('ascii')
@@ -558,7 +568,7 @@ def write_html(html_path, out, data, all_tables, *, s3_detail=None):
             'aria-labelledby="tab-S3-detail" tabindex="0" hidden>'+s3_detail+'</section>')
     if html_path.parent.resolve() != out.resolve():
         support = Path(os.path.relpath(out, html_path.parent)).as_posix()
-        html = re.sub(r'href="([a-zA-Z0-9_]+\.(?:csv|md))"', lambda m: f'href="{support}/{m[1]}"', html)
+        html = re.sub(r'href="([a-zA-Z0-9_]+\.(?:csv|md|svg|xlsx))"', lambda m: f'href="{support}/{m[1]}"', html)
     payload=clean(dict(data, tables=all_tables))
     encoded=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(',',':')).replace('</','<\\/')
     html = html.replace('/*__ATT_DATA__*/', 'const ATT_DATA = '+encoded+';')
@@ -584,6 +594,10 @@ def write_report(out, data, *, html_path=None, supplemental_pdf=False):
         raise ValueError(f'Report reconciliation failed: {failed}')
     out.mkdir(parents=True,exist_ok=True)
     all_tables['report_qc']=qc
+    if 'six_case_performance' in all_tables:
+        all_tables['s3_ccs_baseline'] = [r for r in all_tables['six_case_performance'] if r['scenario']=='S3']
+        for name in ('energy_balance', 'tea_detailed_ledger', 'lca_breakdown', 'dcf_cashflows', 'dcf_msp_components'):
+            all_tables['s3_ccs_' + name] = [r for r in all_tables[name] if r.get('scenario')=='S3']
     for name, rows in all_tables.items(): _save_csv(out/(name+'.csv'),rows)
     if 'avoided_emissions' in data:
         from biorefineries.ATT.analyses.avoided_emissions import _write_outputs
@@ -620,16 +634,19 @@ def write_report(out, data, *, html_path=None, supplemental_pdf=False):
     return out
 
 
-def collect_release(experimental_baseline=None):
+def collect_release(experimental_baseline=None, *, audit_snapshot=None):
     """Collect current cases and include the saved experimental baseline when available."""
     if experimental_baseline is None:
         default = output_dir('validation', root=ROOT / 'results') / 'experimental_parameters' / 'baseline' / 'snapshot.json'
         if not default.is_file():
-            return collect()
+            return collect(audit_snapshot=audit_snapshot)
         experimental_baseline = default
     from biorefineries.ATT.analyses import experimental_parameters
     original = experimental_baseline.read_bytes()
-    data = collect(audit_snapshot=experimental_parameters.process_snapshot)
+    def snapshot(system):
+        historical = experimental_parameters.process_snapshot(system)
+        return dict(historical, **audit_snapshot(system)) if audit_snapshot else historical
+    data = collect(audit_snapshot=snapshot)
     data['experimental_parameters'] = experimental_parameters.compare(json.loads(original), data)
     source = ROOT / 'analyses' / 'experimental_parameters.py'
     data['provenance']['input_sha256'][source.relative_to(REPO).as_posix()] = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -645,6 +662,8 @@ def main():
     p.add_argument('--reference-report',type=Path,help='Previous HTML used for comparison; recorded by path and SHA-256')
     p.add_argument('--experimental-baseline', type=Path,
                    help='Override the saved six-case JSON snapshot for the experimental comparison')
+    p.add_argument('--audit-workbook', action='store_true',
+                   help='Export the formula-linked audit workbook and both detailed process diagrams')
     args=p.parse_args()
     out=args.out or output_dir('avoided_emissions', root=ROOT/'results')
     html_path = out/REPORT_NAME if args.out else ROOT/'results'/REPORT_NAME
@@ -660,7 +679,11 @@ def main():
         count=re.search(r'Ran (\d+) tests?',run.stdout)
         verification=dict(test_result=f"PASS ({count.group(1) if count else 'unknown count'} tests)",test_log=run.stdout)
     print('Collecting current ATT cases...',flush=True)
-    data=collect_release(args.experimental_baseline)
+    snapshot = None
+    if args.audit_workbook:
+        from biorefineries.ATT.analyses import model_audit
+        snapshot = model_audit.process_snapshot
+    data=collect_release(args.experimental_baseline, audit_snapshot=snapshot)
     if args.reference_report:
         ref=args.reference_report.resolve()
         reference=json.loads(re.search(r'const ATT_DATA = (.*?);\s*const \$=',ref.read_text(encoding='utf-8'),re.S).group(1))
@@ -670,7 +693,16 @@ def main():
                 raise ValueError('Economic result differs from reference report; review before publishing revision')
         data['provenance']['reference_report']=dict(path=str(ref),sha256=hashlib.sha256(ref.read_bytes()).hexdigest(),six_case_MSPs_unchanged=True)
     data['verification']=verification
+    if args.audit_workbook:
+        data['release_artifacts'] = True
     write_report(out, data, html_path=html_path)
+    if args.audit_workbook:
+        from biorefineries.ATT.analyses.process_diagram import export_connections
+        model_audit.write_audit(out/model_audit.RESULT_NAME, data)
+        for ree, detail in data['details'].items():
+            base = detail['base']
+            name = 'process_ree_on.svg' if ree == 'True' else 'process_ree_off.svg'
+            export_connections(base['equipment_blocks'], base['equipment_connections'], out/name)
     print('Saved',html_path.resolve())
 
 if __name__=='__main__': main()
