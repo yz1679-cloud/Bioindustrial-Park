@@ -303,7 +303,7 @@ _UNIT_INFO = {
     "RC1": ("Cool ATT residue to 90 C", "att.yaml:att.heat_recovery.residue_cooling_target_temperature_K"),
     "D1": ("Dissolve Na2CO3 residue in water (3 kg/kg Na2CO3)", "att.yaml:att.downstream.dissolution_water_kg_per_kg_Na2CO3"),
     "F1": ("Remove ash/char cake (pressure filter)", "att.yaml:att.downstream.f1_*"),
-    "C1": ("Causticize Na2CO3 with Ca(OH)2 at 90 C", "att.yaml:att.downstream.causticization_*, lime_equiv"),
+    "C1": (f"Causticize Na2CO3 with Ca(OH)2 at {inv._ATT['downstream']['causticization_temperature_K'] - 273.15:g} C", "att.yaml:att.downstream.causticization_*, lime_equiv"),
     "F2": ("Remove CaCO3 cake (rotary vacuum filter)", "att.yaml:att.downstream.f2_*"),
     "SP1": ("Split liquor: 95 % recycle, 5 % purge", "att.yaml:att.downstream.whole_liquor_recycle_fraction"),
     "EC1": ("Evaporate excess water at 90 C (vacuum, single effect)", "att.yaml:att.downstream.concentration_*, recycle_naoh_*"),

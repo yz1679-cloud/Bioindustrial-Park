@@ -35,22 +35,23 @@ class TestHeadlineResults(unittest.TestCase):
 
     def test_s3_net_gwp(self):
         # Includes upstream emissions from fresh NaOH supplied to LC1.
-        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 6.22851652, 0.08, "S3 GWP")
+        # Corrected equilibrium recovery removes the fictitious wet-gas condensation heat.
+        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 7.22293769, 0.08, "S3 GWP")
 
     def test_treatment_cost_per_tonne_wet_presscake(self):
-        expected = {"S1": 30.972, "S2": 34.752, "S3": 24.232}
+        expected = {"S1": 32.609, "S2": 36.439, "S3": 25.869}
         rows = {r["scenario"]: r for r in self.rows if r["basis"] == "per_tonne_wet" and r["ree_enabled"]}
         for scenario, value in expected.items():
             close(self, rows[scenario]["net_treatment_cost_usd"], value, 0.08, scenario)
 
     def test_eroi(self):
         close(self, self.eroi["h2_output_MJ_per_kg_dry"], 9.82439118, 1e-6, "H2 energy output")
-        close(self, self.eroi["EROI_S1"], 0.372256, 0.10, "EROI S1")
-        close(self, self.eroi["EROI_S3"], 0.643634, 0.10, "EROI S3")
+        close(self, self.eroi["EROI_S1"], 0.355702, 0.10, "EROI S1")
+        close(self, self.eroi["EROI_S3"], 0.595701, 0.10, "EROI S3")
 
     def test_hydrogen_benchmarks(self):
         # S3 treatment cost and GWP per dry tonne with the benchmark displacement credits.
-        expected = {"Gray": (-20.56, -251.46), "Blue": (-61.50, 223.38), "Green": (-388.97, 460.81)}
+        expected = {"Gray": (-13.65, -170.05), "Blue": (-54.59, 304.80), "Green": (-382.07, 542.22)}
         for name, (cost, gwp) in expected.items():
             self.assertAlmostEqual(self.benchmarks[name]["treatment_cost_USD_per_t"], cost, delta=10.0, msg=name)
             self.assertAlmostEqual(self.benchmarks[name]["treatment_GWP_kg_per_t"], gwp, delta=100.0, msg=name)

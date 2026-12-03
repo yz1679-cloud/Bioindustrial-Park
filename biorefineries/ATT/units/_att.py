@@ -115,9 +115,17 @@ def _att_proxy_exchanger(unit, name, duty_kJph, T_in, T_out=None, *, latent=Fals
         heating = duty_kJph > 0.0
         s_in = bst.Stream(None, Water=1.0, T=T_in, P=P, phase="l" if heating else "g")
         s_out = bst.Stream(None, Water=1.0, T=T_in, P=P, phase="g" if heating else "l")
-        per_kmol = abs(Water.Hvap(T_in))
+        # Scale by the SAME caloric enthalpies carried by these streams.
+        # The separate Hvap correlation is not identical to H(g)-H(l);
+        # using it here turns an intended isothermal carrier into sensible heat.
+        per_kmol = abs(s_out.H - s_in.H)
     else:
-        pressure = 101325.0 if proxy_pressure_Pa is None else float(proxy_pressure_Pa)
+        # A sensible-only water carrier must remain liquid throughout its
+        # temperature range. Atmospheric liquid water above 100 C silently
+        # changes enthalpy/temperature when the HXN flashes it (notably U3K).
+        # This is virtual carrier pressure, not a process-pressure change.
+        pressure = max(101325.0 if proxy_pressure_Pa is None else float(proxy_pressure_Pa),
+                       1.05 * float(Water.Psat(max(T_in, T_out))))
         s_in = bst.Stream(None, Water=1.0, T=T_in, P=pressure, phase="l")
         s_out = bst.Stream(None, Water=1.0, T=T_out, P=pressure, phase="l")
         per_kmol = s_out.H - s_in.H
@@ -1810,8 +1818,9 @@ class CausticizationReactor(bst.Unit):
         # Native Hf is keyed to isolated species, often pure solid phase.
         # Replace only the salt formation references by the CRC 298.15 K
         # infinite-dilution aqueous-ion standards, NOT by molten NaOH Hf.
-        # Concentrated-solution enthalpy is NOT included; its effect is
-        # bounded at about -40 to +300 kJ/h (att.yaml c1_energy_basis_status).
+        # Concentrated-solution enthalpy is NOT included. The historical
+        # 90 C uncertainty screening is not a validated bound at 70 C
+        # (att.yaml c1_energy_basis_status); the reference method is unchanged.
         from biorefineries.ATT.analyses.thermodynamics import from_reactor_streams
         aqueous_reference = from_reactor_streams(carbonate_solution, lime, slurry)
         heat_duty_kJph = aqueous_reference.phase_reference_corrected_delta_kJph
@@ -1824,7 +1833,7 @@ class CausticizationReactor(bst.Unit):
         self._native_Hnet_heat_kJph = aqueous_reference.uncorrected_Hnet_delta_kJph
         self._aqueous_reference_correction_kJph = aqueous_reference.delta_correction_kJph
         self._aqueous_reference_scope = aqueous_reference.provenance
-        self._energy_basis = 'Hnet_with_298K_aqueous_ion_standard_reference__concentrated_solution_enthalpy_bounded_not_modelled'
+        self._energy_basis = 'Hnet_with_298K_aqueous_ion_standard_reference__concentrated_solution_enthalpy_not_modelled'
         self.design_results['C1 aqueous phase-reference correction'] = aqueous_reference.delta_correction_kJph
         self.design_results['C1 native Hnet heat before aqueous correction'] = aqueous_reference.uncorrected_Hnet_delta_kJph
         self._formation_reaction_heat_kJph = formation_term_kJph
@@ -2080,16 +2089,26 @@ class NaOHEvaporator(bst.Unit):
         T_in, T = float(feed.T), float(self.outs[0].T)
         Water = feed.chemicals["Water"]
 
-        latent = evaporated * Water.Hvap(T) / Water.MW           # kJ/h
-        sensible = float(feed.C) * (T - T_in)                    # kJ/h
+        latent = evaporated * (Water.H("g", T) - Water.H("l", T)) / Water.MW
+        # Integrate the native component heat capacities exactly. Freezing
+        # Cp at the colder inlet understated reheating after C1 moved to 70 C.
+        heated_feed = feed.copy()
+        heated_feed.T = T
+        sensible = float(heated_feed.H - feed.H)                # kJ/h
         duty = latent + sensible
 
         condenser = 0.0
         if evaporated > 0.0:
             T_c = self._condensation_temperature_K
-            condenser = -evaporated * (
-                Water.Hvap(T) + Water.H("l", T) - Water.H("l", T_c)
-            ) / Water.MW
+            condenser = -evaporated * (Water.H("g", T) - Water.H("l", T_c)) / Water.MW
+
+        # Do not introduce an unvalidated molten-salt crystallization heat
+        # merely to force native Hnet closure. Record the native phase offset
+        # separately: actual concentrated-aqueous crystallization enthalpy is
+        # part of the existing electrolyte-property limitation.
+        dissolved = self.outs[0].copy()
+        dissolved.phase = "l"
+        self._unmodelled_native_salt_phase_kJph = float(self.outs[0].H - dissolved.H)
 
         # Evaporator heating (water evaporating at the operating temperature)
         # and condenser (water condensing at the condensation temperature)
@@ -2128,12 +2147,14 @@ class NaOHEvaporator(bst.Unit):
             "Na2CO3 crystals": self._na2co3_crystals_kgph,
             "Process heat duty": duty,
             "Condenser duty": condenser,
+            "Unmodelled native salt phase enthalpy": self._unmodelled_native_salt_phase_kJph,
         })
         self._units = {
             "Evaporated water": "kg/hr", "Operating temperature": "K",
             "Operating pressure": "Pa", "Boiling-point elevation": "K",
             "Outlet NaOH/(NaOH+H2O)": "-", "Na2CO3 crystals": "kg/hr",
             "Process heat duty": "kJ/hr", "Condenser duty": "kJ/hr",
+            "Unmodelled native salt phase enthalpy": "kJ/hr",
         }
 
     _F_BM_default = {"Forced-circulation evaporator": 2.45, "Vacuum system": 1.0}

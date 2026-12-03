@@ -43,8 +43,8 @@ class TestReportedEnergyConservation(unittest.TestCase):
             for name, value in wet[kind].items():
                 self.assertAlmostEqual(value*wet_kgph, dry[kind][name]*figures.DRY, places=7)
         self.assertAlmostEqual(wet['total_demand'], wet['total_supply'], places=10)
-        # Pins the reported corrected figure, with heat-integration tolerance.
-        self.assertAlmostEqual(wet['total_demand']/6.5047356, 1., delta=.08)
+        # Equilibrium HXN correction, with the existing heat-integration tolerance.
+        self.assertAlmostEqual(wet['total_demand']/6.61005507, 1., delta=.08)
         self.assertAlmostEqual(bases['fresh_reference']['factor'], .125, places=12)
 
     def test_benchmark_headroom_reconstructs_existing_economic_and_gwp_ledgers(self):
@@ -69,7 +69,7 @@ class TestReportedEnergyConservation(unittest.TestCase):
                        or r['component'].startswith('Natural gas:'))
         net_heat = sum(value for label, value, _ in displayed if label.startswith('Heating / natural gas'))
         self.assertAlmostEqual(net_heat, expected, places=10)
-        self.assertAlmostEqual(net_heat/.801199, 1., delta=.08)
+        self.assertAlmostEqual(net_heat/.82928858, 1., delta=.08)
         self.assertAlmostEqual(sum(value for _, value, _ in displayed),
                                sum(r['usd_per_kg_H2'] for r in figures.DCF), places=10)
         self.assertAlmostEqual(sum(value for _, value, _ in displayed),

@@ -658,8 +658,9 @@ def _documented_enthalpy_residual(unit):
         return (-unit._aqueous_reference_correction_kJph,
                 "Infinite-dilution aqueous-ion reference for NaOH/Na2CO3 (native Hf replaced)")
     if unit.ID == "EC1":
-        return (None, "Duty = latent heat of the evaporated water + liquor sensible heat (heat of "
-                      "concentration lumped into the U2 NaOH heat-of-solution term)")
+        return (unit._unmodelled_native_salt_phase_kJph,
+                "Native solid/liquid salt reference offset. Aqueous crystallization heat is "
+                "unmodelled; heat of concentration is lumped into the U2 NaOH heat-of-solution term.")
     if kind == "MolecularSieve":
         return (None, "Adsorbent regeneration heat, not carried by process streams (BioSTEAM MolecularSieve)")
     if kind == "IsothermalCompressor":
@@ -903,7 +904,8 @@ ASSUMPTION_REGISTER = (
      "HIGH (D0 ~6 MJ/kg dry)"),
     ("1 essential", "Recycle", "95 % whole-liquor recycle, 5 % purge; EC1 to 50 % NaOH/(NaOH+H2O) at 90 C",
      "Collaborator '95 % NaOH recycling' read as whole-liquor recycle", "HIGH (NaOH makeup, EC1 duty)"),
-    ("1 essential", "C1", "88 % conversion, Ca(OH)2 1.1 x stoichiometric, 90 C", "att.yaml downstream (workbook 261023 B17)",
+    ("1 essential", "C1", f"88 % conversion, Ca(OH)2 1.1 x stoichiometric, {_ATT['downstream']['causticization_temperature_K'] - 273.15:g} C",
+     "att.yaml downstream (workbook 261023 B17 conversion; UCLA clarification temperature)",
      "HIGH (Ca(OH)2 is a leading GWP item)"),
     ("2 engineering", "Heat losses", "5 % of process heat for U2, C1, EC1, D0 (steam)", "Workbook 5 %", "LOW"),
     ("2 engineering", "Heat sources", "U2 direct natural gas (burner 0.90); steam from NG boiler (0.80)",
@@ -921,8 +923,8 @@ ASSUMPTION_REGISTER = (
      "MEDIUM (scenario later)"),
     ("2 engineering", "Filter cakes", "F1 30 %, F2 25 % moisture with entrained mother liquor", "Literature review",
      "MEDIUM (Na losses)"),
-    ("2 engineering", "C1 enthalpy", "Infinite-dilution aqueous reference; concentrated-solution terms bounded",
-     "-40 to +300 kJ/kg dry (<1.2 % of plant heat)", "LOW"),
+    ("2 engineering", "C1 enthalpy", "Infinite-dilution aqueous reference; concentrated-solution terms not modelled",
+     _ATT['downstream']['c1_energy_basis_status'], "Unquantified at 70 C"),
     ("2 engineering", "EC1 dissolved Na2CO3 fraction", "5 % dissolved (Wu et al. 2020 near 50 wt% NaOH; single source)",
      "<10 kJ/kg dry effect", "LOW"),
     ("2 engineering", "Missing costs", "C1 tank; U2 vessel (Inconel, tau 1 h); EC1 evaporator/condenser/vacuum",

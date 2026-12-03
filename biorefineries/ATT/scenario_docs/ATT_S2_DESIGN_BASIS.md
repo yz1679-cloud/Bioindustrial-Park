@@ -69,7 +69,7 @@ the system's net purchased LP steam (a test checks this).
 |---|---|
 | D0 dryer (drum at 70 °C) | 70–74 °C |
 | D2 and D3 CaCO3 cake dryers (drum at 70 °C) | 74 °C |
-| C1 causticizer | 90 °C |
+| C1 causticizer | 70 °C (latest UCLA experimental clarification) |
 | EC1 evaporator | 90–91.5 °C boiling |
 | U3D sieve regeneration | 40 → 127 °C |
 | U2 feed preheater (S2 boundary, conceptual) | 78 → 95 °C |

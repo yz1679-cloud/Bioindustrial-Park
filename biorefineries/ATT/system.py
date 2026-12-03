@@ -8,6 +8,7 @@
 
 
 import biosteam as bst
+from biorefineries.ATT.units._heat_recovery import HeatExchangerNetwork
 
 from biorefineries.ATT._chemicals import create_chemicals
 from biorefineries.ATT.utils import (
@@ -1214,7 +1215,7 @@ def create_att_system(
     # Not matched: the fired heaters of U2 and the REE roaster (fuel-fired, no process stream pair) and the solids
     # cooler RC1. The HXN flashes every stream it matches and RC1's stream is all solid (no boiling point), so it
     # fails; a water proxy would misstate a 500 -> 90 C sensible duty. Its 1.6 MW is cooled with cooling water.
-    HXN = bst.HeatExchangerNetwork(
+    HXN = HeatExchangerNetwork(
         "HXN", T_min_app=float(_ATT_HEAT_RECOVERY["minimum_approach_temperature_K"]),
         ignored=[U2, RC1, *([RO1] if RO1 is not None else [])])
 

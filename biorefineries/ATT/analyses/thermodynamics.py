@@ -14,13 +14,11 @@ values at 298.15 K (CRC, approximate rounded entries). Does NOT model
 concentrated-solution excess/mixing enthalpy, temperature-dependent
 activities, or validate chemical solubility.
 
-Concentrated-solution limitation (bounded, not modelled; see att.yaml
-``c1_energy_basis_status``): relative enthalpies of 25 wt% Na2CO3(aq) and
-17.6 wt% NaOH(aq), the solution heat capacity and the reaction heat-capacity
-change together shift the baseline C1 process duty (1700 kJ/h) by about
--40 to +300 kJ/h, i.e. -0.2 to +1.2 % of total plant heating. The molten-salt
-phase offset BioSTEAM assigns to dissolved salts nets to ~1 kJ/h, so the
-infinite-dilution Hf is not double-counted with a fusion enthalpy.
+Concentrated-solution limitation (not modelled; see att.yaml
+``c1_energy_basis_status``): solution excess enthalpies, the solution heat
+capacity and the reaction heat-capacity change are not resolved. Earlier
+uncertainty screening at 90 C is not a validated bound at the updated 70 C
+operating temperature. The infinite-dilution formation reference is retained.
 
 All C1 numbers and units explicitly in kJ/kmol, kmol/h and kJ/h.
 """
@@ -48,7 +46,7 @@ AQUEOUS_SALT_HF_KJ_PER_KMOL = {
     'NaOH': ION_HF_KJ_PER_KMOL['Na+'] + ION_HF_KJ_PER_KMOL['OH-'],
     'Na2CO3': 2 * ION_HF_KJ_PER_KMOL['Na+'] + ION_HF_KJ_PER_KMOL['CO3--'],
 }
-REFERENCE_SCOPE = '298.15_K_INFINITE_DILUTION_AQUEOUS_IONS__CONCENTRATED_SOLUTION_ENTHALPY_BOUNDED_NOT_MODELLED'
+REFERENCE_SCOPE = '298.15_K_INFINITE_DILUTION_AQUEOUS_IONS__CONCENTRATED_SOLUTION_ENTHALPY_NOT_MODELLED'
 
 @dataclass(frozen=True)
 class ReferenceCorrection:

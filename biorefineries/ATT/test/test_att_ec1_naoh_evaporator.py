@@ -49,14 +49,9 @@ class TestEC1Flowsheet(unittest.TestCase):
         self.assertEqual(float(conc.imass["s", "NaOH"]), 0.0)
 
 
-    def test_ec1_duty_is_latent_heat_of_evaporated_water(self):
+    def test_ec1_utility_loss_is_counted_once(self):
         EC1 = self.u.EC1
-        Water = bst.Chemical("Water")
-        latent = EC1._evaporated_water_kgph * Water.Hvap(EC1.T) / Water.MW
-        sensible = float(EC1.ins[0].C) * (EC1.T - EC1.ins[0].T)
-        self.assertAlmostEqual(EC1._heat_duty_kJph, latent + sensible, delta=1e-6)
         self.assertAlmostEqual(EC1._utility_heat_duty_kJph, 1.05 * EC1._heat_duty_kJph, delta=1e-6)
-        self.assertLess(EC1._condenser_duty_kJph, -latent)  # includes vapor desuperheating
 
 
 if __name__ == "__main__":

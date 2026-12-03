@@ -73,6 +73,7 @@ att:
       feed_preparation.dryer.equipment_specific_energy_MJ_per_kg_water: "Danish Energy Agency (1998), tabulated by DryingMate A/S (Teknologisk Institut)."
       gas_treatment: "Provisional engineering assumptions (condenser, dryer, PSA, compressor); not collaborator-confirmed."
       downstream.dissolution_water_kg_per_kg_Na2CO3, causticization_conversion, lime_equiv: "Workbook 261023, energy-analysis sheet B18 (3), B17 (88 %), B16 (1.1) ('commercial causticizing'). Sheet 2 A25 reports an experimental conversion of 88.3 % (5 g Na2CO3 + 3.49 g Ca(OH)2, i.e. ~1.0 mol/mol, in 20 mL water); the model uses 88 %."
+      downstream.causticization_temperature_K: "Latest UCLA experimental clarification supplied by user: 70 C (343.15 K); causticization stoichiometry, conversion and lime excess unchanged."
       downstream.recycle_naoh_wt_frac: "Workbook B19 ('water left in recovered NaOH', 50 wt %), applied as NaOH/(NaOH + H2O) by user decision 2026-10-09."
       downstream.whole_liquor_recycle_fraction: "Source reports '95 % NaOH recycling' without defining a separator; interpreted as 95 % whole-liquor recycle (provisional engineering baseline)."
       downstream.f1_cake_moisture_wt_frac: "Kinnarinen, Huhtanen, Penttila and Hakkinen (2013), Waste Management & Research 31(2), 178-186, DOI 10.1177/0734242X12471098 (https://journals.sagepub.com/doi/10.1177/0734242X12471098), publisher Abstract final sentence: residual filter-cake moisture 22-35 wt%. Hazardous-incinerator fly ash leached at ash:water 1:2 and displacement-washed in a vertical filter press. 30 wt% is an engineering selection within that analog range, not a measured ATT ash/char value."
@@ -351,22 +352,15 @@ att:
     # (SaBRe Scenario 5: 0.85). Must not exceed lime_equiv.
     causticization_conversion: 0.88
     lime_equiv: 1.1
-    causticization_temperature_K: 363.15
+    causticization_temperature_K: 343.15  # UCLA experimental clarification: 70 C
     # C1 energy basis (2026-10-09): Hnet with 298.15 K infinite-dilution
     # aqueous-ion Hf for NaOH/Na2CO3; liquor sensible heat from BioSTEAM.
-    # Concentrated-solution terms are NOT modelled; bounded instead:
-    #  - liquor sensible heat 28->90 C: BioSTEAM 1681 kJ/h vs 1664-1757 from
-    #    handbook Na2CO3(aq) Cp (General Chemical soda-ash guide, Fig. 2-5);
-    #  - molten-salt phase offset of dissolved salts at 298 K: +1 kJ/h net;
-    #  - NaOH(aq) relative enthalpy at outlet (17.6 wt%, Olsson): +16 kJ/h;
-    #  - Na2CO3(aq) relative enthalpy at inlet (25 wt%; NBS + soda-ash guide
-    #    Fig. 2-1): +70 to +190 kJ/h; outlet Na2CO3: -30 to 0 kJ/h;
-    #  - reaction heat-capacity change 25->90 C: about +/-100 kJ/h.
-    # Net: about -40 to +300 kJ/h on the 1700 kJ/h process duty (-2 to +18 %),
-    # i.e. -0.2 to +1.2 % of total plant heating (25.7 MJ/h per kg/h dry feed),
-    # smaller than the U2 HHV sensitivity width (~1.6 MJ/h). Documented as a
-    # limitation; no concentrated-solution property model is used.
-    c1_energy_basis_status: "Infinite-dilution aqueous reference; concentrated-solution enthalpy not modelled, bounded at -40 to +300 kJ/h (<1.2 % of plant heat)."
+    # Concentrated-solution excess enthalpy and reaction heat-capacity
+    # corrections remain unmodelled. Earlier uncertainty screening used
+    # 90 C and is not a validated bound at the updated 70 C temperature.
+    # C1 sensible heat, its utility exchanger and the HXN are recalculated
+    # from the actual inlet states and causticization_temperature_K.
+    c1_energy_basis_status: "Infinite-dilution aqueous reference; concentrated-solution enthalpy not modelled; historical 90 C uncertainty screening is not a validated bound at 70 C."
 
     # Solid-liquid separation baseline. Active units use native
     # BioSTEAM filters. Insoluble solids are retained ideally for now, while

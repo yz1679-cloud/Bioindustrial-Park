@@ -148,7 +148,7 @@ def s1_heat_sinks(sys, cfg=None):
     cfg = load_whr_config() if cfg is None else cfg
     units = {u.ID: u for u in sys.units}
     hxn = next(f for f in sys.facilities if isinstance(f, bst.HeatExchangerNetwork))
-    residual = {}     # aux exchanger id -> (residual fraction of its duty, T_in K, T_out K, HXN-recovered kJ/h)
+    residual = {}     # aux exchanger id -> (fraction of purchased duty remaining, T_in K, T_out K)
     steam_residual_fraction = {}  # utility identity for HXN heaters outside the WHR eligibility list
     for slc in hxn.stream_life_cycles:
         orig = hxn.original_heat_exchangers[slc.index]
@@ -162,8 +162,13 @@ def s1_heat_sinks(sys, cfg=None):
         res = sum(hu.duty for u in utils for hu in u.heat_utilities
                   if hu.agent is not None and "steam" in hu.agent.ID and hu.duty > 0)
         T_in = min(u.ins[0].T for u in utils) if utils else orig.outs[0].T
-        fraction = res / orig.Q
-        residual[id(orig)] = (fraction, T_in, orig.outs[0].T, orig.Q - res)
+        # Compare purchased steam to purchased steam. orig.Q is process
+        # heat and omits the exchanger loss allowance.
+        gross = sum(hu.duty for hu in _heating_hus(orig))
+        if not gross:
+            continue
+        fraction = res / gross
+        residual[id(orig)] = (fraction, T_in, orig.outs[0].T)
         for hu in _heating_hus(orig):
             steam_residual_fraction[id(hu)] = fraction
     rows = []
@@ -176,11 +181,11 @@ def s1_heat_sinks(sys, cfg=None):
         aux = [a for a in aux if (getattr(a, "Q", 0.0) or 0.0) > 0.0]
         for hu in hus:
             a = aux[0] if aux else None
-            frac, T_in, T_out, hxn_rec = residual.get(id(a), (1.0, a.ins[0].T if a else float("nan"),
-                                                             a.outs[0].T if a else float("nan"), 0.0))
+            frac, T_in, T_out = residual.get(id(a), (1.0, a.ins[0].T if a else float("nan"),
+                                                    a.outs[0].T if a else float("nan")))
             rows.append(dict(unit=ID, utility=hu.agent.ID, eligible=True,
                              purchased_before_hxn_kW=hu.duty / 3600.0,
-                             hxn_recovered_kW=hxn_rec / 3600.0 * hu.duty / max(a.Q, 1e-30) if a else 0.0,
+                             hxn_recovered_kW=hu.duty * (1.0 - frac) / 3600.0,
                              purchased_kW=frac * hu.duty / 3600.0, T_in_C=T_in - _K, T_out_C=T_out - _K,
                              usd_per_kWh=hu.cost / hu.duty * 3600.0,
                              note="residual LP steam after the S1 HXN" if a is not None and id(a) in residual

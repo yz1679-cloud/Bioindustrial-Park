@@ -12,9 +12,10 @@ class REETeaVerificationTests(unittest.TestCase):
 
     def test_six_case_dcf_and_annual_cost_reconciliation(self):
         # (REE off, REE on), USD/kg H2 for 25% ash and dry-presscake TREE recovery.
-        expected = {'S1': (1.68799579, 1.65275714),
-                    'S2': (1.87681142, 1.86593279),
-                    'S3': (1.36395431, 1.32871566)}
+        # Updated for equilibrium heat recovery at 70 C; no price/yield change.
+        expected = {'S1': (1.77217162, 1.73771773),
+                    'S2': (1.96352853, 1.95362195),
+                    'S3': (1.44813014, 1.41367624)}
         self.assertEqual(len(self.data['cases']), 6)
         for row in self.data['cases']:
             msp = expected[row['scenario']][int(row['ree_enabled'])]
@@ -51,8 +52,9 @@ class REETeaVerificationTests(unittest.TestCase):
             self.assertAlmostEqual(row['delta_gross_opex_usd_per_year']+row['delta_screening_capital_usd_per_year']
                 -row['delta_coproduct_revenue_usd_per_year'],row['delta_net_treatment_cost_usd_per_year'], places=5)
             if row['scenario']=='S1':
-                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.37876057,delta=1.37876057e-5)
-                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],426700.61,delta=5000.)
+                # Equilibrium thermal allocation changes incremental HXN capital.
+                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.38936121,delta=1.38936121e-5)
+                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],427885.84,delta=5000.)
                 self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720294.88,delta=2.)
 
 

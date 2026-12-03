@@ -46,10 +46,12 @@ ALL_WHR = ("jacket", "scavenge", "exhaust")
 S1_METRICS = {
     # 25% dry ash and 60% TREE recovery from dry presscake.
     # REE-on GWP pins include upstream emissions from fresh NaOH supplied to LC1.
-    "MSP_USD_per_kg_H2": 1.65275714,
-    "GWP_kgCO2e_per_kg_H2": 15.10731114,
-    "FCI_MUSD": 15.18604281,
-    "AOC_MUSD_per_yr": 3.42152450,
+    # C1 at 70 C; equilibrium heat recovery and original utility efficiencies;
+    # virtual sensible carriers remain liquid and EC1 uses exact enthalpy.
+    "MSP_USD_per_kg_H2": 1.73771773,
+    "GWP_kgCO2e_per_kg_H2": 16.10173231,
+    "FCI_MUSD": 15.34047798,
+    "AOC_MUSD_per_yr": 3.67856359,
     "H2_t_per_yr": 3260.96320,
     "fresh_NaOH_t_per_yr": 3892.54279,
     "Ca_OH_2_used_t_per_yr": 47260.30265,
@@ -57,14 +59,14 @@ S1_METRICS = {
     "dry_feed_t_per_day": 120.7001,
 }
 S1_STORED_CARBON_CREDIT = -8.46765538        # kg CO2e per kg H2, in the net GWP
-S1_GWP_WITHOUT_CREDIT = 23.57496652
+S1_GWP_WITHOUT_CREDIT = 24.56938769
 
 # ---- S2 (analyses/marine_tea.evaluate_case; the S1 process with the S2 TEA and heat-recovery accounting) -------
 S2_WHR_UTILIZED_KW = 1819.05804704
 # (engine sources, MSP, GWP, FCI [USD]); 7920 h underway
 S2_CASES = {
-    "no WHR": (1.92106508, 15.10731114, 18982553.51),
-    "all WHR": (1.86593279, 13.81007765, 19872327.94),
+    "no WHR": (2.00875423, 16.10173231, 19175597.47),
+    "all WHR": (1.95362195, 14.80449881, 20065371.90),
 }
 
 
