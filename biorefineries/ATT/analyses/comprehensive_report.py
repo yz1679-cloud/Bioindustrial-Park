@@ -575,7 +575,7 @@ def write_html(html_path, out, data, all_tables, *, s3_detail=None):
     html_path.write_text(html,encoding='utf-8')
 
 
-def write_report(out, data, *, html_path=None, supplemental_pdf=False):
+def write_report(out, data, *, html_path=None, supplemental_pdf=False, ccs_workbooks=None):
     out=Path(out)
     if 'avoided_emissions' in data:
         # Opt-in artifacts must never overwrite the original comprehensive report.
@@ -604,6 +604,9 @@ def write_report(out, data, *, html_path=None, supplemental_pdf=False):
         _write_outputs(out, data, include_pdf=supplemental_pdf)
     html_path = Path(html_path) if html_path is not None else out/REPORT_NAME
     write_html(html_path, out, data, all_tables)
+    if ccs_workbooks:
+        from biorefineries.ATT.analyses.s3_ccs import integrate_report
+        integrate_report(html_path, *ccs_workbooks)
     (out/'provenance.json').write_text(json.dumps(data['provenance'],indent=2,ensure_ascii=False)+'\n',encoding='utf-8')
     (out/'report_qc.json').write_text(json.dumps(dict(status='PASS',passed=len(qc),failed=0,checks=qc),indent=2)+'\n',encoding='utf-8')
     _write_ree_tea_review(out,data)
@@ -664,9 +667,13 @@ def main():
                    help='Override the saved six-case JSON snapshot for the experimental comparison')
     p.add_argument('--audit-workbook', action='store_true',
                    help='Export the formula-linked audit workbook and both detailed process diagrams')
-    p.add_argument('--ccs-workbook', type=Path,
-                   help='Append spreadsheet-based CCS/45V supplemental analysis after report generation')
+    p.add_argument('--ccs-workbook', '--ccs-45v-workbook', dest='ccs_workbook', type=Path,
+                   help='45V workbook for the dedicated supplemental S3 + CCS tab (requires --ccs-45q-workbook)')
+    p.add_argument('--ccs-45q-workbook', type=Path,
+                   help='45Q workbook for the shared CCS calculation and supplemental report tab')
     args=p.parse_args()
+    if bool(args.ccs_workbook) != bool(args.ccs_45q_workbook):
+        p.error('Supply both the 45V and 45Q CCS workbooks.')
     out=args.out or output_dir('avoided_emissions', root=ROOT/'results')
     html_path = out/REPORT_NAME if args.out else ROOT/'results'/REPORT_NAME
     verification={}
@@ -697,7 +704,8 @@ def main():
     data['verification']=verification
     if args.audit_workbook:
         data['release_artifacts'] = True
-    write_report(out, data, html_path=html_path)
+    ccs_workbooks = (args.ccs_workbook,args.ccs_45q_workbook) if args.ccs_workbook else None
+    write_report(out, data, html_path=html_path, ccs_workbooks=ccs_workbooks)
     if args.audit_workbook:
         from biorefineries.ATT.analyses.process_diagram import export_connections
         model_audit.write_audit(out/model_audit.RESULT_NAME, data)
@@ -705,9 +713,6 @@ def main():
             base = detail['base']
             name = 'process_ree_on.svg' if ree == 'True' else 'process_ree_off.svg'
             export_connections(base['equipment_blocks'], base['equipment_connections'], out/name)
-    if args.ccs_workbook:
-        from biorefineries.ATT.analyses.s3_ccs_45v import integrate_report
-        integrate_report(html_path, args.ccs_workbook)
     print('Saved',html_path.resolve())
 
 if __name__=='__main__': main()

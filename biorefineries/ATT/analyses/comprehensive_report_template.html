@@ -91,6 +91,7 @@ td{overflow-wrap:anywhere}
     <button id="tab-S2" role="tab" aria-controls="panel-S2" aria-selected="false" tabindex="-1" data-tab="S2"><i class="dot s2" aria-hidden="true"></i>S2 — Marine WHR</button>
     <button id="tab-S3" role="tab" aria-controls="panel-S3" aria-selected="false" tabindex="-1" data-tab="S3"><i class="dot s3" aria-hidden="true"></i>S3 — Industrial WHR</button>
     <!--__ATT_S3_DETAIL_TAB__-->
+    <!--__ATT_CCS_TAB__-->
   </nav>
 </div>
 <main>
@@ -170,6 +171,7 @@ td{overflow-wrap:anywhere}
 <section id="panel-S2" class="scenario-panel s2" role="tabpanel" aria-labelledby="tab-S2" tabindex="0" hidden></section>
 <section id="panel-S3" class="scenario-panel s3" role="tabpanel" aria-labelledby="tab-S3" tabindex="0" hidden></section>
 <!--__ATT_S3_DETAIL_PANEL__-->
+<!--__ATT_CCS_PANEL__-->
 </main><footer>ATT S1–S3 · Research-stage model results and engineering assumptions</footer></div>
 <script>
 /*__ATT_DATA__*/
@@ -472,14 +474,18 @@ function renderScenario(id){
   }
 }
 
+// ATT_TAB_NAV_BEGIN
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 function selectTab(id, focus=false, destination=null){
+  if(!tabs.some(tab=>tab.dataset.tab===id)) return;
   for(const tab of tabs){
     const selected = tab.dataset.tab===id;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex=selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden=!selected;
   }
+  const target=destination || $('panel-'+id);
+  history.replaceState(null,'','#'+target.id);
   if(focus) $('tab-'+id).focus({preventScroll:true});
   if(destination) destination.scrollIntoView({behavior:'instant'});
   else window.scrollTo({top:0,behavior:'instant'});
@@ -493,6 +499,28 @@ tabs.forEach((tab,index)=>{
     selectTab(tabs[next].dataset.tab,true);
   });
 });
+function openReportAnchor(hash){
+  let id;
+  try{id=decodeURIComponent(hash.replace(/^#/,''));}catch{return false;}
+  if(id==='s3-ccs-45v') id='s3-ccs';
+  const target=$(id);
+  const panel=target?.closest('[role="tabpanel"]');
+  if(!panel) return false;
+  for(let parent=target.parentElement;parent && parent!==panel;parent=parent.parentElement){
+    if(parent.tagName==='DETAILS') parent.open=true;
+  }
+  const tab=tabs.find(item=>item.getAttribute('aria-controls')===panel.id);
+  if(!tab) return false;
+  selectTab(tab.dataset.tab,false,target);
+  return true;
+}
+document.addEventListener('click',event=>{
+  const anchor=event.target.closest('a[href^="#"]');
+  if(anchor && openReportAnchor(anchor.getAttribute('href'))) event.preventDefault();
+});
+window.addEventListener('hashchange',()=>openReportAnchor(location.hash));
+if(location.hash) requestAnimationFrame(()=>openReportAnchor(location.hash));
+// ATT_TAB_NAV_END
 let activeUnits = null;
 function renderUnitSelection(){
   if(!activeUnits) return;
