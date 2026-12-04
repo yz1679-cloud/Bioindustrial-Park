@@ -13,7 +13,7 @@ CLOSURE_TOL = 1e-7
 
 
 def _case(flag):
-    return "REE On" if flag == "True" else "REE Off"
+    return "REO On" if flag == "True" else "REO Off"
 
 
 class StreamTable:
@@ -186,7 +186,7 @@ def _write_boundary(book, data, external, ports, elements):
                 ])
     sheet = book.table("Mass Balance", (
         "Case", "Reconciliation", "Unit", "Excel", "Model", "Excel − model", "Tolerance", "Status", "Method",
-    ), mass_rows, note="Physical flows are shared by S1–S3 within each REE setting. Open Boundary Streams for each feed and outlet.")
+    ), mass_rows, note="Physical flows are shared by S1–S3 within each REO recovery setting. Open Boundary Streams for each feed and outlet.")
     book.count_checks(sheet, "H")
     sheet = book.table("Unit Mass Balance", (
         "Case", "Unit", "Class", "Inlets", "Outlets", "Excel in kg/h", "Excel out kg/h", "Out − in kg/h",
@@ -287,7 +287,7 @@ def _write_process_checks(book, data, external, ports, chemi):
               next(r["value"] for r in live["sodium_calcium"] if r["item"].startswith("Effective")),
               "Includes all modeled loop losses. Whole-liquor split and C1 conversion are different quantities.")
         check("REE neutralization NaOH", "kg/h", boundary("leachate_naoh", "NaOH"),
-              method="Boundary-only NaOH for leachate neutralization, absent with REE Off.")
+              method="Boundary-only NaOH for leachate neutralization, absent with REO Recovery Off.")
         check("NaOH loss in liquor purge", "kg/h", boundary("liquor_purge", "NaOH"),
               method="Opening the recycle boundary reveals purge and salt cake loss.")
         check("NaOH loss with XL1 salt cake", "kg/h", boundary("salt_cake", "NaOH"),
@@ -494,10 +494,10 @@ def write_scenario_comparison(book, data):
         "Scenario", "Case", "Wet kg/h", "Dry kg/h", "h/year", "Contained H₂ kg/h",
         "Fixed capital USD", "OPEX USD/year", "Coproduct revenue USD/year", "Screening cost USD/t wet",
         "DCF MSP USD/kg H₂", "Gross GWP kg CO₂e/kg H₂", "Storage kg CO₂e/kg H₂",
-        "Underlying LCA kg CO₂e/kg H₂", "GCC credit kg CO₂e/kg H₂", "REO credit kg CO₂e/kg H₂",
+        "Underlying LCA kg CO₂e/kg H₂", "GCC credit kg CO₂e/kg H₂", "Avoided REO production emissions kg CO₂e/kg H₂",
         "Net GWP100 kg CO₂e/kg H₂", "Potential beach credit kg CO₂e/kg H₂", "With beach kg CO₂e/kg H₂",
         "Useful WHR kW", "Purchased heat kW", "External-energy EROI MJ/MJ",
-    ], rows, note="Common current-model report values. The comprehensive report publishes the operational EROI for S3 REE On. The separate beach counterfactual is hypothetical. Credits in this table are signed.")
+    ], rows, note="Common current-model report values. The comprehensive report publishes the operational EROI for S3 with REO Recovery On. The separate beach counterfactual is hypothetical. Credits in this table are signed.")
     book.table("Report Cross-check", [
         "Scenario", "Case", "Quantity", "Unit", "Comprehensive result", "Same-run reporting source",
         "Difference", "Abs. tolerance", "Source check", "Report source",

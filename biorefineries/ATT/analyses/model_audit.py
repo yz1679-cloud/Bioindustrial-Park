@@ -88,6 +88,8 @@ class AuditBook:
     def _value(value):
         if isinstance(value, (list, dict, tuple)):
             return json.dumps(value, ensure_ascii=False)
+        if value in ("REE product sales", "REE sales"):
+            return "REO revenue"
         return value
 
     def count_checks(self, sheet, column, first=5, last=None):
@@ -220,7 +222,7 @@ def _overview(book, overview, data):
     for outcome, title in (("PASS", "Successful reconciliations"), ("FAIL", "Unsuccessful reconciliations")):
         parts = [f'COUNTIF({quote_sheetname(name)}!{cells},"{outcome}")' for name, cells in book.checks]
         overview.append([title, "=" + "+".join(parts), "Counts only cells with an independent calculation check"])
-    overview.append(["Model cases", len(data["tables"]["scenario_comparison"]), "S1, S2 and S3, each with REE On and Off"])
+    overview.append(["Model cases", len(data["tables"]["scenario_comparison"]), "REO Recovery On and REO Recovery Off for S1, S2 and S3. Both use the same REE-bearing feedstock."])
     overview.append(["Current model version", data["provenance"]["commit"], "Run Provenance"])
     issues = book.workbook["Issues and Follow-up"]
     for row in list(issues.iter_rows(min_row=5, values_only=True))[:6]:

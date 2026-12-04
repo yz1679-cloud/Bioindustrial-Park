@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _case(scenario, enabled):
-    return f"{scenario} REE {'On' if enabled else 'Off'}"
+    return f"{scenario} REO {'On' if enabled else 'Off'}"
 
 
 def _ref(ws, row, col='C'):
@@ -317,7 +317,7 @@ def _energy(book, data, refs):
         ('H2 LHV',H2_LHV_MJ_PER_KG,'MJ/kg H2','headline_results.H2_LHV_MJ_PER_KG; operational EROI convention'),
         ('Electric conversion',3.6,'MJ/kWh','Exact unit conversion'))}
     audits=_Audit(book,'Energy Calculation Audit',
-        'Utilities originate from the simulated post-HXN inventory. Rebuilding heat exchange from stream enthalpies is simulator-dependent; those unit duty traces are separately supplied. External energy counts fuel LHV and delivered electricity once, with recovered WHR heat burden-free and auxiliary power included. S1/S3 REE-On EROI is the published convention; other cases use the same explicit derived convention and are not independently published model outputs.')
+        'Utilities originate from the simulated post-HXN inventory. Rebuilding heat exchange from stream enthalpies is simulator-dependent; those unit duty traces are separately supplied. External energy counts fuel LHV and delivered electricity once, with recovered WHR heat burden-free and auxiliary power included. S1/S3 REO On EROI is the published convention; other cases use the same explicit derived convention and are not independently published model outputs.')
     unit_rows=[]
     energy_refs={}
     for r in data['ree_tea']['cases']:
@@ -352,7 +352,7 @@ def _energy(book, data, refs):
         target=model_energy.get('external_'+scenario+'_MJ_per_kg_dry',val) if enabled and scenario in ('S1','S3') else val
         total=audits.add(case,'External fuel plus delivered electricity',f'={fuel}+{urefs["LP steam: boiler natural gas (LHV)"]}-{avoided}+{electric}',target,
             'MJ/kg dry','headline_results.s3_energy_and_eroi; S2 same operational external-energy accounting',1e-8,
-            qualification='Published S1/S3 REE-On energy targets where available; other case target independently sums supplied utility inputs.')
+            qualification='Published S1/S3 REO On energy targets where available; other case target independently sums supplied utility inputs.')
         energy_refs[case]=total
         audits.add(case,'External energy per kg H2',f'={total}*{dry}/{h2}',target*float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/r['h2_kg_per_hour'],
             'MJ/kg contained H2','Exact denominator conversion',1e-7)
@@ -361,7 +361,7 @@ def _energy(book, data, refs):
         eroi_target=model_energy.get('EROI_'+scenario,H2_LHV_MJ_PER_KG*r['h2_kg_per_hour']/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/target) if enabled and scenario in ('S1','S3') else H2_LHV_MJ_PER_KG*r['h2_kg_per_hour']/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/target
         audits.add(case,'Operational external-energy EROI',f'={common["H2 LHV"]}*{h2}/{dry}/{total}',eroi_target,
             'MJ H2 LHV/MJ external','headline_results.s3_energy_and_eroi',1e-9,
-            qualification='Excludes embodied chemical, capital and feedstock energy. S2 and REE-Off values are derived extensions, not previously reported EROI pins.')
+            qualification='Excludes embodied chemical, capital and feedstock energy. S2 and REO Off values are derived extensions, not previously reported EROI pins.')
         audits.add(case,'Annual external energy',f'={total}*{dry}*{hours}',target*float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))*r['operating_hours'],
             'MJ/year','Specific external energy times actual dry processing rate and operating hours',1e-3)
         audits.add(case,'Burner delivered heat/fuel efficiency',f'={urefs["U2 natural gas: heat delivered incl. 5 % reactor loss"]}/{common["Burner efficiency"]}',
@@ -401,7 +401,7 @@ def _lca(book,data,refs):
                 'A8 activity / A5 or A6 factor; see Master register for source authority',
                 'Stored carbon has signed activity/factor; no storage is added again in final reporting credits.'])
             inventory_refs[enabled].append(row)
-    ws=book.table('LCA Activity Audit',['REE enabled','Inventory item','Stage','Activity/kg dry','Activity unit','Actual applied factor','Factor unit',
+    ws=book.table('LCA Activity Audit',['REO recovery enabled','Inventory item','Stage','Activity/kg dry','Activity unit','Actual applied factor','Factor unit',
         'Excel kg CO2e/kg dry','Model kg CO2e/kg dry','Excel kg CO2e/kg H2','Model kg CO2e/kg H2','Check','Source','Evidence status','Boundary'],invrows,
         note='Recomputed activity times actual applied factor. This is the underlying process LCA, including storage and baseline chemical/waste burdens, before reporting-only GCC/REO and beach credits. The inventory snapshot is taken with the same scenario overrides as the report.')
     book.count_checks(ws,'L',first=5,last=ws.max_row)
@@ -449,11 +449,11 @@ def _lca(book,data,refs):
         gcc=audit.add(case,'Avoided conventional GCC production',f'={gccmass}*{gccfactor}/{h2}' if potential['include_gcc'] else '=0',potential['avoided_gcc_production_emissions'],
             'kg CO2e/kg H2','avoided_emissions.gcc_production_emissions; pure CaCO3 only, separate from storage',1e-9)
         reomass=inp(case,'Contained REO in boundary product',products['reo_component_kgph'],'kg REO/h','Actual REO component; never total mineral/salt product')
-        reofactor=inp(case,'Potential REO factor',potential['reo_emission_factor'],'kg CO2e/kg contained REO','Wan et al 2022 regional mixed-REO proxy; not commercial equivalence')
+        reofactor=inp(case,'Potential REO production emission factor',potential['reo_emission_factor'],'kg CO₂e/kg contained REO','Wan et al 2022 regional mixed-REO proxy; not commercial equivalence')
         substitution=inp(case,'REO substitution fraction',potential['reo_substitution_fraction'],'fraction','Configured hypothetical substitution; upgrading burdens excluded')
-        reo=audit.add(case,'Potential avoided conventional mixed REO',f'={reomass}*{reofactor}*{substitution}/{h2}' if potential['include_reo'] else '=0',potential['avoided_reo_production_emissions'],
+        reo=audit.add(case,'Potential avoided conventional mixed REO production emissions',f'={reomass}*{reofactor}*{substitution}/{h2}' if potential['include_reo'] else '=0',potential['avoided_reo_production_emissions'],
             'kg CO2e/kg H2','avoided_emissions.calculate_avoided_emissions',1e-9,
-            qualification='REE Off is zero; contained oxide proxy only; no upgrading, element-specific product specification or demonstrated substitution.')
+            qualification='The credit is zero with REO Recovery Off; contained oxide proxy only; no upgrading, element-specific product specification or demonstrated substitution.')
         from chemicals.elements import molecular_weight
         mw=molecular_weight({'C':1,'H':4})
         params={key:inp(case,key,potential[key],'See parameter name','Actual organic component CHONS; avoided_emissions.decomposition_emissions') for key in

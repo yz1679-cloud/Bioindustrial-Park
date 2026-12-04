@@ -1,5 +1,5 @@
 """
-The S3 technical figure report (S3 REE On), shared by the comprehensive HTML and optional PDF export.
+The S3 technical figure report (S3 with REO Recovery On), shared by the comprehensive HTML and optional PDF export.
 
 Run:  python -m biorefineries.ATT.analyses.s3_figures
 Outputs: results/avoided_emissions/ATT_S3_Figures.pdf and individual charts.
@@ -140,7 +140,7 @@ def _load(data=None, all_tables=None, *, include_disposal_case=True):
     ECON = next(r for r in data['ree_tea']['cases'] if r['scenario']=='S3' and r['ree_enabled'])
     DCF = [r for r in data['ree_tea']['dcf_components'] if r['scenario']=='S3' and r['ree_enabled']]
     LCA = [r for r in all_tables['lca_breakdown'] if r['scenario']=='S3' and str(r['ree_enabled'])=='True']
-    check('P3 MSP equals the S3 REE-on DCF case', stages['P3']['msp'], ECON['dcf_msp_usd_per_kg_H2'], atol=1e-6)
+    check('P3 MSP equals the S3 DCF case with REO Recovery On', stages['P3']['msp'], ECON['dcf_msp_usd_per_kg_H2'], atol=1e-6)
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +303,7 @@ def dcf_groups():
             'Waste treatment / disposal' if r['group']=='waste' else
             'Fixed operating costs' if r['group']=='fixed' else
             'CaCO3 revenue' if n.startswith('CaCO3 sales:') else
-            'REE revenue' if n=='REE product sales' else
+            'REO revenue' if n=='REE product sales' else
             'Capital / net financing' if r['group'] in ('capital','financing') else
             'Taxes / working capital')
         groups[label]+=r['usd_per_kg_H2']
@@ -311,7 +311,7 @@ def dcf_groups():
         ('Electricity / cooling','electricity'),('Waste treatment / disposal','waste'),
         ('Fixed operating costs','fixed'),('Capital / net financing','capital'),
         ('Taxes / working capital','tax'),('WHR auxiliary / heat purchase','other'),
-        ('CaCO3 revenue','caco3'),('REE revenue','ree'),('WHR heat savings','whr')]
+        ('CaCO3 revenue','caco3'),('REO revenue','ree'),('WHR heat savings','whr')]
     result=[(k,groups.pop(k),COL[c]) for k,c in order]
     assert not groups
     check('Discounted MSP component sum',sum(v for _,v,_ in result),C['stages']['P3']['msp'],atol=5e-7)
@@ -346,7 +346,7 @@ def lca_groups():
     result=[(k,g.pop(k),COL[c]) for k,c in order]
     assert not g
     result.append(('Avoided conventional GCC production',-C['main_ci']['avoided_gcc_production_emissions'],COL['gcc']))
-    result.append(('Avoided conventional mixed REO production',-C['main_ci']['avoided_reo_production_emissions'],COL['ree']))
+    result.append(('Avoided REO production emissions',-C['main_ci']['avoided_reo_production_emissions'],COL['ree']))
     check('GWP100 component sum including GCC and REO',sum(v for _,v,_ in result),C['stages']['P3']['gwp'])
     return result
 
@@ -355,7 +355,7 @@ def treatment_components(b, include_decomposition=False):
     eco=[('Gross operating costs',ECON['gross_opex_usd_per_year']/ANNUAL_T,COL['heat']),
         ('Annualized capital (FCI × CRF)',ECON['screening_capital_usd_per_year']/ANNUAL_T,COL['capital']),
         ('CaCO3 revenue',-ECON['caco3_revenue_usd_per_year']/ANNUAL_T,COL['caco3']),
-        ('REE revenue',-ECON['reo_revenue_usd_per_year']/ANNUAL_T,COL['ree']),
+        ('REO revenue',-ECON['reo_revenue_usd_per_year']/ANNUAL_T,COL['ree']),
         ('H2 revenue',-YIELD*b['price'],COL['materials'])]
     # Existing ATT LCA components are carried through exactly once.
     base=lca_groups()
@@ -365,7 +365,7 @@ def treatment_components(b, include_decomposition=False):
     env=[('ATT positive emissions',positive,COL['heat']),('Existing storage credit',storage,COL['storage']),
         ('Existing WHR utility credit',whr,COL['whr']),
         ('Avoided conventional GCC production',-YIELD*C['main_ci']['avoided_gcc_production_emissions'],COL['gcc']),
-        ('Avoided conventional mixed REO production',-YIELD*C['main_ci']['avoided_reo_production_emissions'],COL['ree']),
+        ('Avoided REO production emissions',-YIELD*C['main_ci']['avoided_reo_production_emissions'],COL['ree']),
         ('Additional H2 displacement',-YIELD*b['ci'],COL['materials'])]
     decomposition = YIELD*C['potential_ci']['avoided_sargassum_decomposition_emissions'] if include_decomposition else 0.
     if include_decomposition:
@@ -461,7 +461,7 @@ def contribution_values():
            for k, c in zip(dcf_names, dcf_colors)]
     other_cost = d['Taxes / working capital'] + d['WHR auxiliary / heat purchase']
     dcf += [('Other costs', other_cost, '#717B83'), ('CaCO3 revenue', d['CaCO3 revenue'], '#00875A'),
-            ('REE revenue', d['REE revenue'], '#A4AD39')]
+            ('REO revenue', d['REO revenue'], '#A4AD39')]
     other_names = ['HCl input (provisional)', 'Oxalic acid (provisional)', 'Other chemicals / water',
                    'Waste treatment', 'WHR auxiliary electricity']
     other_emissions = math.fsum(l[k] for k in other_names)
@@ -473,7 +473,7 @@ def contribution_values():
            ('Other emissions', other_emissions, '#717B83'),
            ('Biogenic carbon storage', l['Biogenic carbon storage'], '#00875A'),
            ('Avoided conventional GCC production',l['Avoided conventional GCC production'],COL['gcc']),
-           ('Avoided conventional mixed REO production',l['Avoided conventional mixed REO production'],COL['ree'])]
+           ('Avoided REO production emissions',l['Avoided REO production emissions'],COL['ree'])]
     check('MSP grouping preserves the sum', math.fsum(v for _, v, _ in dcf), math.fsum(d.values()))
     check('GWP100 grouping preserves the sum', math.fsum(v for _, v, _ in lca), math.fsum(l.values()))
     check('Host heat contributes no burden', l['WHR host heat burden'], 0)
@@ -609,14 +609,14 @@ def contribution_page(book, items, kind, original_lca=None):
     unit = 'USD/kg H₂' if dcf else 'kg CO₂e/kg H₂'
     net = C['stages']['P3']['msp' if dcf else 'gwp']
     fig = book.new(title, subtitle='Positive costs and negative economic credits' if dcf
-                   else 'Net GWP100: GCC and potential REO avoided production included; beach decomposition excluded')
+                   else 'Net GWP100: GCC and potential mixed REO displacement included; beach decomposition excluded')
     ax = fig.add_axes([.09, .295, .325, .49])
     pos, neg = stacked(ax, items, negative_hatches=True)
     span = pos-neg
     style(ax, unit)
     ax.set_ylabel(unit, fontsize=12)
     ax.tick_params(axis='both', labelsize=11)
-    ax.set_xticks([0], ['S3 REE On'], fontsize=12)
+    ax.set_xticks([0], ['S3 REO On'], fontsize=12)
     ax.set_xlim(-.85, .85)
     ax.set_ylim(neg-span*.10, pos+span*.12)
     ax.text(0, pos+span*.035, f'Positive {pos:.3f}', fontsize=11, ha='center')
@@ -677,7 +677,7 @@ def treatment_page(book,b,index):
     eco, env = treatment_components(b)
     _, env_beach = treatment_components(b, True)
     f=book.new(f"Figure {index} · {b['name']} H₂ detailed comparison",
-        subtitle=f"S3 REE On | H₂ selling price ${b['price']:.2f}/kg | Benchmark GWP100 {b['ci']:.2f} kg CO₂e/kg H₂")
+        subtitle=f"S3 REO On | H₂ selling price ${b['price']:.2f}/kg | Benchmark GWP100 {b['ci']:.2f} kg CO₂e/kg H₂")
     all_eco=[treatment_components(ref)[0] for ref in BENCHMARKS]
     all_env=[treatment_components(ref,dec)[1] for ref in BENCHMARKS for dec in (False,True)]
     for i,(items,variants,common,title,unit) in enumerate([
@@ -709,7 +709,7 @@ def treatment_page(book,b,index):
             labels.append(f'{display}: {value:+,.2f}')
         ax.legend([Patch(facecolor=color) for _,_,color in items],labels,
                   loc='upper left',bbox_to_anchor=(-.07,-.15),fontsize=7.8,frameon=False)
-    book.paragraph(f,'Economic balance = gross OPEX + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue '
+    book.paragraph(f,'Economic balance = gross OPEX + annualized capital recovery − CaCO₃ revenue − REO revenue − H₂ revenue '
         '(existing screening basis, not DCF MSP). Environmental balance = ATT burdens + storage and WHR adjustments − GCC and '
         'potential contained-REO benefits − benchmark H₂ displacement. Only the second bar adds potential beach-decomposition avoidance. '
         'Net emissions are relative to displaced H₂; Figure 10 summarizes the balances. Credits enter once; benchmark plots share scales.',
@@ -720,7 +720,7 @@ def treatment_page(book,b,index):
 def benchmark_comparison_page(book):
     """Retained net comparisons; the underlying benchmark results are unchanged."""
     f=book.new('Figure 10 · Hydrogen benchmark comparison',
-        subtitle='S3 REE On | Treatment balances per tonne dry Sargassum; benchmark inputs per kg H₂')
+        subtitle='S3 REO On | Treatment balances per tonne dry Sargassum; benchmark inputs per kg H₂')
     without=[benchmark_headroom(b) for b in BENCHMARKS]
     with_beach=[benchmark_headroom(b,True) for b in BENCHMARKS]
     book.table(f,['H₂ reference','Selling price\nUSD/kg H₂','Benchmark GWP100\nkg CO₂e/kg H₂',
@@ -731,7 +731,7 @@ def benchmark_comparison_page(book):
          fmt(r['net_emissions_kgCO2e_per_t_dry']),fmt(p['net_emissions_kgCO2e_per_t_dry'])]
         for b,r,p in zip(BENCHMARKS,without,with_beach)],
         [.10,.12,.15,.23,.20,.20],top=.78,bottom=.40,fs=9.6)
-    book.paragraph(f,'Economic boundary: gross operating costs + annualized capital recovery − CaCO₃ revenue − REE revenue − H₂ revenue, '
+    book.paragraph(f,'Economic boundary: gross operating costs + annualized capital recovery − CaCO₃ revenue − REO revenue − H₂ revenue, '
         'per tonne dry Sargassum. This is the existing annualized screening balance including H₂ sales; it is not the discounted-cash-flow MSP. '
         'A negative balance is a net economic surplus; a positive balance is a net cost.',y=.46,width=151,fs=9.5)
     book.paragraph(f,'Environmental boundary: ATT Net GWP100 (including existing storage, GCC displacement and potential contained-REO displacement) '
@@ -772,11 +772,11 @@ def waterfall_page(book):
         ax.set_title('11A  Hydrogen MSP' if i==0 else '11B  GWP100',loc='left',pad=16)
         check('Waterfall telescopes '+key,values[0]+sum(values[j]-values[j-1] for j in range(1,4)),values[-1])
     P=C['stages']
-    rows=[['P0','Off','Off',f'No sale; full cakes + char at ${DISPOSAL_USD_PER_KG:g}/kg',fmt(P['P0']['msp'],6),fmt(P['P0']['gwp'],6)],
-        ['P1 = S1 Off','Off','Off','CaCO3 component sold; char $0/kg',fmt(P['P1']['msp'],6),fmt(P['P1']['gwp'],6)],
-        ['P2 = S1 On','On','Off','Retain P1 commercialization',fmt(P['P2']['msp'],6),fmt(P['P2']['gwp'],6)],
-        ['P3 = S3 On','On','On','Retain P2; add existing S3 WHR',fmt(P['P3']['msp'],6),fmt(P['P3']['gwp'],6)]]
-    book.table(f,['Stage','REE','WHR','Cake / char economics','MSP\nUSD/kg H₂','Net GWP100\nkg CO₂e/kg H₂'],rows,[.15,.07,.07,.43,.14,.14],top=.35,bottom=.13,fs=8.3)
+    rows=[['P0','REO Off','Off',f'No sale; full cakes + char at ${DISPOSAL_USD_PER_KG:g}/kg',fmt(P['P0']['msp'],6),fmt(P['P0']['gwp'],6)],
+        ['P1 = S1','REO Off','Off','CaCO3 component sold; char $0/kg',fmt(P['P1']['msp'],6),fmt(P['P1']['gwp'],6)],
+        ['P2 = S1','REO On','Off','Retain P1 commercialization',fmt(P['P2']['msp'],6),fmt(P['P2']['gwp'],6)],
+        ['P3 = S3','REO On','On','Retain P2; add existing S3 WHR',fmt(P['P3']['msp'],6),fmt(P['P3']['gwp'],6)]]
+    book.table(f,['Stage','REO recovery','WHR','Cake / char economics','MSP\nUSD/kg H₂','Net GWP100\nkg CO₂e/kg H₂'],rows,[.15,.07,.07,.43,.14,.14],top=.35,bottom=.13,fs=8.3)
     p0=P['P0']
     book.paragraph(f,f"Only P0 adds disposal assumptions: full CaCO3 cakes ({p0['cake_disposal_kgph']:,.2f} kg/h) and ATT char ({p0['char_disposal_kgph']:,.2f} kg/h) incur ${DISPOSAL_USD_PER_KG:g}/kg. P0 cake disposal is ${p0['cake_disposal_usd_per_year']:,.2f}/y and char disposal ${p0['char_disposal_usd_per_year']:,.2f}/y. Untracked residue has no new credit or disposal charge. Storage is unchanged by sale/disposal. P0 has no GCC substitution; P1 starts commercialization and its GCC credit. Decomposition is excluded.",y=.126,width=166,fs=8)
     book.save(f)
@@ -806,7 +806,7 @@ def decomposition_comparison_page(book):
     check('Figure 5 main excludes decomposition',main['avoided_sargassum_decomposition_emissions'],0.)
     check('Figure 5 decomposition is the only additional term',main_ci-potential_ci,reduction)
     f=book.new('Figure 5 · GWP100 with and without decomposition',
-        subtitle='Potential additional avoided emissions from Sargassum beach decomposition · S3 REE On')
+        subtitle='Potential additional avoided emissions from Sargassum beach decomposition · S3 REO On')
     ax=f.add_axes([.10,.405,.54,.375])
     ax.bar([0.,1.15],[main_ci,potential_ci],.54,color=[COL['gcc'],COL['decomposition']],zorder=3)
     style(ax,'kg CO₂e/kg H₂')
@@ -825,11 +825,11 @@ def decomposition_comparison_page(book):
     book.table(f,['GWP100 term','kg CO₂e/kg H₂'],[
         ['Net GWP100 excluding beach avoidance',fmt(main_ci,6)],
         ['GCC reduction in BOTH cases',fmt(main['avoided_gcc_production_emissions'],6)],
-        ['Potential REO reduction in BOTH cases',fmt(main['avoided_reo_production_emissions'],6)],
+        ['Avoided REO production emissions in both cases',fmt(main['avoided_reo_production_emissions'],6)],
         ['Additional decomposition reduction',fmt(reduction,6)],
         ['Net GWP100 including potential beach avoidance',fmt(potential_ci,6)]],
         [.64,.36],x=.69,total_width=.263,top=.79,bottom=.42,fs=9)
-    book.paragraph(f,'GCC and potential REO avoided production remain included once in both cases. Sargassum beach-decomposition avoidance is '
+    book.paragraph(f,'Avoided GCC production emissions and potential avoided conventional mixed REO production emissions enter once in both cases. Sargassum beach-decomposition avoidance is '
         'the only additional term. Figure 4 reports Net GWP100 excluding avoided beach-decomposition emissions. '
         'The additional scenario includes the separate potential avoided emissions from beach decomposition.',y=.315,width=151,fs=9.3)
     book.paragraph(f,decomposition_caption(),y=.225,width=156,fs=8.8)
@@ -845,7 +845,7 @@ def decomposition_page(book):
     ax=f.add_axes([.09,.40,.84,.36]); x=np.arange(len(main))
     ax.bar(x-.19,[r['expanded_CI'] for r in main],.38,color=COL['gcc'],label='Net GWP100 excluding beach-decomposition avoidance')
     ax.bar(x+.19,[r['expanded_CI'] for r in potential],.38,color=COL['decomposition'],label='Net GWP100 including potential beach-decomposition avoidance')
-    ax.set_xticks(x,[f"{r['scenario']} / REE {'On' if r['ree_enabled'] else 'Off'}" for r in main],fontsize=9)
+    ax.set_xticks(x,[f"{r['scenario']} / {'REO On' if r['ree_enabled'] else 'REO Off'}" for r in main],fontsize=9)
     style(ax,'kg CO₂e/kg H₂')
     ax.legend(frameon=False,loc='upper center',bbox_to_anchor=(.5,1.17),fontsize=8.7)
     ax.set_ylim(min(0.,min(r['expanded_CI'] for r in potential))-2.5,
@@ -892,7 +892,7 @@ class Book:
         self.out = out
         self.pages = []
 
-    def new(self, title, kicker='S3 · LAND-BASED INDUSTRIAL WHR · REE ON', subtitle=None):
+    def new(self, title, kicker='S3 · LAND-BASED INDUSTRIAL WHR · REO ON', subtitle=None):
         self.pages.append(title)
         f = plt.figure(figsize=(13, 8.5))
         f.text(.047,.954,kicker.upper(),fontsize=8.8,color=COL['caco3'],weight='bold')
@@ -1024,7 +1024,7 @@ class HTMLBook:
             +''.join(self.pages[begin:end])+'</section>'
             for anchor, title, begin, end in groups)
         return ('<div class="scenario-intro"><h2>S3 Detailed Analysis</h2>'
-                '<p>Land-based industrial waste heat recovery with REE On. Comparative charts identify any REE Off cases. '
+                '<p>Land-based industrial waste heat recovery with REO Recovery On. Comparative charts identify REO Off cases. '
                 'Dry-feed units refer to Sargassum at 0 wt% moisture.</p></div>'
                 f'<nav class="jump-links" aria-label="S3 Detailed Analysis contents">{links}</nav>{sections}')
 

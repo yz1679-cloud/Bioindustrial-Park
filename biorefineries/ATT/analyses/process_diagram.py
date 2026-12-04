@@ -36,11 +36,16 @@ def export_connections(blocks, edges, destination):
     from graphviz import Digraph
 
     dest = Path(destination)
-    graph = Digraph(graph_attr={'rankdir': 'LR', 'bgcolor': 'transparent'},
+    recovery = 'On' if 'RO1' in blocks else 'Off'
+    graph = Digraph(graph_attr={'rankdir': 'LR', 'bgcolor': 'transparent',
+                               'label': f'REO Recovery {recovery}', 'labelloc': 't',
+                               'fontname': 'Arial'},
                     node_attr={'shape': 'box', 'style': 'rounded,filled',
                                'fillcolor': '#eef5f2', 'fontname': 'Arial'},
                     edge_attr={'fontname': 'Arial', 'fontsize': '9'})
+    labels = {'LC1': 'REE leaching', 'LC2': 'REE precipitation', 'RO1': 'REO roasting'}
     for ID, label in blocks.items():
+        label = labels.get(ID, label)
         graph.node(ID, label if ID == 'U2' else f'{ID} · {label}')
     for src, dst, stream in edges:
         if src not in blocks:
@@ -48,7 +53,8 @@ def export_connections(blocks, edges, destination):
             graph.node(src, stream.replace('_', ' '), shape='oval', fillcolor='white')
         if dst not in blocks:
             dst = f'product_{stream}'
-            graph.node(dst, stream.replace('_', ' '), shape='oval', fillcolor='white')
+            label = 'REO-containing coproduct' if stream == 'ree_product' else stream.replace('_', ' ')
+            graph.node(dst, label, shape='oval', fillcolor='white')
         internal = src in blocks and dst in blocks
         graph.edge(src, dst, stream.replace('_', ' ') if internal else '',
                    style='dashed' if stream == 'naoh_recycle' else 'solid')

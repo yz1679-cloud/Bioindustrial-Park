@@ -98,11 +98,11 @@ def _scientific_notes():
       ('Fresh-Sargassum moisture references', 'data/feedstock.yaml nlr_fresh specifies 85.7 wt% moisture (14.3% solids); the S3 energy figure retains 87.5 wt% (12.5% solids) solely as a legacy equivalent-mass reporting reference. They are not interchangeable measurements. The modeled ATT inlet is nlr_pressed at 76.3 wt% moisture (23.7% solids). None of these reporting conversions simulates upstream pressing or changes the process.', 'Dataset input versus retained illustrative reporting basis', 'data/feedstock.yaml nlr_fresh/nlr_pressed; analyses/s3_figures.py energy_basis_values'),
       ('LC1 experimental reagent basis', 'UCLA: 5 mL of 0.1 M HCl/g insoluble residue = 0.5 mol/kg; 0.42 mL of 0.1 M oxalic acid/g = 0.042 mol/kg. Insoluble ash is provisionally mapped to the whole water-insoluble ATT residue/char, not independently proven equivalent.', 'Experiment-supported; material-basis qualification', 'User-provided UCLA clarification; data/att.yaml att.downstream.ree_recovery; units/_att.py ATTReeLeach'),
       ('LC1 carbonate compensation and water', 'Additional HCl = 2 mol per mol residual Na2CO3 entering LC1. HCl solution carries water; oxalic solution water excludes the acid solute, and its tank uses the existing liquor once. scale_reagents_with_REE=False; reagent_excess=1.2 does not increase the baseline dose; precipitate_wash_efficiency=0.', 'Confirmed implemented calculation', 'units/_att.py ATTReeLeach._run, water_demand_kgph and _design'),
-      ('LC2 overall recovery', 'REE On recovers 60% of incoming dry presscake TREE. The existing oxalic acid dose is checked for sufficiency. Remaining TREE is retained as oxide equivalent in the solid residue.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery.overall_recovery; units/_att.py ATTReePrecipitation'),
+      ('LC2 overall recovery', 'With REO Recovery On, LC2 recovers 60% of incoming dry presscake TREE. The existing oxalic acid dose is checked for sufficiency. Remaining TREE is retained as oxide equivalent in the solid residue.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery.overall_recovery; units/_att.py ATTReePrecipitation'),
       ('UCLA elemental assays', 'The measured CHNS(O) and raw-feed ICP compositions were evaluated in the experimental comparison. Full incorporation into the active model requires sulfur and mineral speciation and data on how elements partition during pressing and treatment. The model retains its existing organic species and ash split.', 'Assay comparison and implementation limits', 'Organic CHNS(O) and native ash cation comparison tables'),
-      ('REE feed loading', '737 mg elemental TREE/kg total dry presscake in both REE configurations. The oxide equivalent is included in the insoluble part of total ash. The modeled boundary begins with delivered presscake.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery; system.py create_att_system'),
+      ('REE feed loading', '737 mg elemental TREE/kg total dry presscake with either recovery setting. The oxide equivalent is included in the insoluble part of total ash. The modeled boundary begins with delivered presscake.', 'Revised experimental brief', 'data/att.yaml att.downstream.ree_recovery; system.py create_att_system'),
       ('REE grade and oxide basis', 'TREE is elemental rare-earth mass; REO is oxide-equivalent mass using REO/TREE=1.169. The approximately 1.3 wt% TREE low-concentration experimental product differs from the modeled 1.31 wt% REO (about 1.121 wt% TREE). Confirm the element-specific oxide conversion and product assay.', 'Experimental/model basis discrepancy disclosed', 'User-provided UCLA clarification; data/att.yaml product_REO_wt_frac and REO_per_TREE'),
-      ('REE sales and Nd references', 'Contained REO is priced at $35/kg, not total low-grade product mass; its saleability and upgrading costs are unverified. The high-concentration Nd experiment (approximately 98.8% Nd2O3) and nd_soak_data are reference-only; they do not set baseline product purity.', 'Revenue assumption; inactive Nd reference', 'data/tea.yaml prices.REO; data/att.yaml nd_soak_data'),
+      ('REO revenue and Nd references', 'Contained REO is priced at $35/kg, not total low-grade product mass; its saleability and upgrading costs are unverified. The high-concentration Nd experiment (approximately 98.8% Nd2O3) and nd_soak_data are reference-only; they do not set baseline product purity.', 'Revenue assumption; inactive Nd reference', 'data/tea.yaml prices.REO; data/att.yaml nd_soak_data'),
       ('Roasting and residue yield', 'RO1 roasts the precipitate at 900 C using the existing 45% heat-loss assumption. The 0.15 kg/kg dry-feed insoluble-residue yield is a provisional interpretation of the experimental 10–20% range; sample-preparation conditions need not represent 500 C ATT.', 'Experiment-supported with operating-condition qualification', 'data/att.yaml att.downstream.char and ree_recovery; units/_att.py ATTReeRoaster'),
       ('Wet waste carbide lime', 'Paste: 40 wt% water, 60 wt% dry solids, with 92 wt% Ca(OH)2 in those solids; wet-basis Ca(OH)2 = 0.60 × 0.92 = 55.2 wt%. Both C1 lime and scrubber_lime are included. Zero purchase price and upstream burden follow the waste cut-off assumption; composition, supply, transport and handling remain preliminary.', 'Engineering composition and boundary assumptions', 'data/att.yaml att.downstream.waste_lime; analyses/tea.py _apply_prices; analyses/lca.py apply_att_gwp'),
       ('CaCO3 sales and storage', 'Keep 88% causticization and the simulated cake composition. UCLA clean-laboratory 97% CaCO3 is a comparison, not an imposed plant purity. Revenue uses contained CaCO3; non-saleable cake is disposed. Baseline LCA assumes permanent storage of eligible feed-derived carbon in cakes and char; end use and permanence are not established.', 'Experimental conversion; product and permanence assumptions', 'data/att.yaml; analyses/tea.py caco3_sales_accounting; analyses/lca.py get_att_stored_carbon_credit'),
@@ -502,15 +502,15 @@ def report_qc(data, all_tables):
 def _write_ree_tea_review(out, data):
     audit=data['ree_tea']; cases=audit['cases']; delta=audit['increments']
     first=cases[0]
-    lines=['# REE On/Off TEA verification', '',
-           'REE On has a higher hydrogen MSP in all three scenarios under the current assumptions. Independent bracketed roots of discounted cash flow reproduce the current prices. No economic calculation or accounting correction was required.',
+    lines=['# REO recovery TEA verification', '',
+           'Independent bracketed roots of discounted cash flow reproduce the hydrogen MSP for both REO recovery settings in all three scenarios.',
            '',f"All six cases produce {first['h2_kg_per_hour']:.9f} kg H2/h, {first['h2_kg_per_year']:.6f} kg H2/year, at {first['operating_hours']:.0f} h/year. The full product-gas mass is not used as hydrogen production.",
-           '', '| Scenario | REE | FCI (USD) | Gross OPEX (USD/year) | Coproduct revenue (USD/year) | Net OPEX (USD/year) | Screening capital (USD/year) | Net treatment (USD/year) | DCF MSP (USD/kg H2) |',
+           '', '| Scenario | REO recovery | FCI (USD) | Gross OPEX (USD/year) | Coproduct revenue (USD/year) | Net OPEX (USD/year) | Screening capital (USD/year) | Net treatment (USD/year) | DCF MSP (USD/kg H2) |',
            '|---|---|---:|---:|---:|---:|---:|---:|---:|']
     for row in cases:
         values=[row[key] for key in ('FCI_usd','gross_opex_usd_per_year','coproduct_revenue_usd_per_year','net_opex_usd_per_year','screening_capital_usd_per_year','net_treatment_cost_usd_per_year')]
-        lines.append(f"| {row['scenario']} | {'On' if row['ree_enabled'] else 'Off'} | "+' | '.join(f'{x:,.2f}' for x in values)+f" | {row['dcf_msp_usd_per_kg_H2']:.8f} |")
-    lines+=['','All increments below are REE On minus REE Off. Reagent and electricity subrows are already included in their parent cost groups; do not add them again.',
+        lines.append(f"| {row['scenario']} | {'REO On' if row['ree_enabled'] else 'REO Off'} | "+' | '.join(f'{x:,.2f}' for x in values)+f" | {row['dcf_msp_usd_per_kg_H2']:.8f} |")
+    lines+=['','All increments below are REO Recovery On minus REO Recovery Off. Reagent and electricity subrows are already included in their parent cost groups; do not add them again.',
             '', '| Increment | S1 | S2 | S3 |', '|---|---:|---:|---:|']
     fields=[('FCI, USD','delta_FCI_usd'),('REE-specific installed equipment including auxiliaries, USD','delta_ree_equipment_capex_usd'),
             ('Materials, USD/year','delta_materials_usd_per_year'),('  HCl solution subset, USD/year','delta_HCl_usd_per_year'),
@@ -528,10 +528,10 @@ def _write_ree_tea_review(out, data):
     on=next(x for x in cases if x['scenario']=='S1' and x['ree_enabled'])
     d=delta[0]
     lines+=['',f"S1 screening arithmetic: {d['delta_gross_opex_usd_per_year']:.2f} - {d['delta_coproduct_revenue_usd_per_year']:.2f} + {d['delta_screening_capital_usd_per_year']:.2f} = {d['delta_net_treatment_cost_usd_per_year']:.2f} USD/year, or {d['screening_cost_change_usd_per_kg_H2']:.8f} USD/kg H2. This is not the DCF MSP increment ({d['delta_msp_usd_per_kg_H2']:.8f} USD/kg H2).",
-            '',f"REO revenue is {on['reo_revenue_usd_per_year']:.2f} USD/year. Removing only REO revenue, leaving physical operations and all costs intact, raises S1 REE-On MSP from {on['dcf_msp_usd_per_kg_H2']:.8f} to {on['msp_without_reo_revenue']:.8f} USD/kg H2. The effect is revenue / annual hydrogen = {on['reo_revenue_usd_per_year']/on['h2_kg_per_year']:.8f} USD/kg H2. The same credit is verified independently for S2 and S3. CaCO3 credit is checked the same way while retaining the non-saleable cake disposal charge.",
-            '', 'The additional REE equipment is LC1, LC2 and RO1, including their owned auxiliaries. Other process equipment changes explain the remainder of the FCI increment. The unit-by-unit installed costs and explicit scenario adjustments are exported in ree_equipment_costs.csv. S2 applies its existing 1.25 floating process multiplier and labor treatment, with WHR added after that multiplier. S3 uses the same industrial WHR increment in both REE cases.',
+            '',f"REO revenue is {on['reo_revenue_usd_per_year']:.2f} USD/year. Removing only REO revenue, leaving physical operations and all costs intact, raises S1 MSP with REO Recovery On from {on['dcf_msp_usd_per_kg_H2']:.8f} to {on['msp_without_reo_revenue']:.8f} USD/kg H2. The effect is revenue / annual hydrogen = {on['reo_revenue_usd_per_year']/on['h2_kg_per_year']:.8f} USD/kg H2. The same credit is verified independently for S2 and S3. CaCO3 credit is checked the same way while retaining the non-saleable cake disposal charge.",
+            '', 'The additional REE equipment is LC1, LC2 and RO1, including their owned auxiliaries. Other process equipment changes explain the remainder of the FCI increment. The unit-by-unit installed costs and explicit scenario adjustments are exported in ree_equipment_costs.csv. S2 applies its existing 1.25 floating process multiplier and labor treatment, with WHR added after that multiplier. S3 uses the same industrial WHR increment in both recovery settings.',
             '', 'The six horizontal cost stacks are annualized screening costs in million USD/year: materials + utilities/energy + waste treatment/disposal + fixed OPEX + FCI × CRF, with coproduct revenue shown separately as a negative credit. Gross OPEX is before coproduct credits but after actual WHR utility savings. Net OPEX = gross OPEX - coproduct revenue; net treatment cost = net OPEX + screening capital. H2 sales are excluded from screening costs. The three increment stacks use the same basis for On minus Off. DCF MSP is displayed separately.',
-            '', 'DCF assumptions remain 10% IRR, 20 operating years (2026–2046), MACRS7 depreciation, 21% income tax, construction spending 40%/60%, 5% working capital recovered at project end, 60% debt at 8% over 10 years, and a 3-month startup with FOC 100%, VOC 50% and sales 50%. The startup FOC profile differs from sales/VOC. Depreciation affects taxable earnings rather than being added to OPEX. The DCF includes timed construction, debt payments and taxes; the screening CRF does not enter the DCF as another cost. No additional replacement capital is triggered by REE On in these cases.',
+            '', 'DCF assumptions remain 10% IRR, 20 operating years (2026–2046), MACRS7 depreciation, 21% income tax, construction spending 40%/60%, 5% working capital recovered at project end, 60% debt at 8% over 10 years, and a 3-month startup with FOC 100%, VOC 50% and sales 50%. The startup FOC profile differs from sales/VOC. Depreciation affects taxable earnings rather than being added to OPEX. The DCF includes timed construction, debt payments and taxes; the screening CRF does not enter the DCF as another cost. No additional replacement capital is triggered by REO Recovery On in these cases.',
             '', 'The following audit uses the actual discounted cash-flow columns and operating/sales startup profiles, normalized by discounted hydrogen. It is an additive DCF check to solver tolerance, not an allocation of a fitted capital residual. Small residual NPVs are below one dollar.',
             '', '| Discounted MSP increment, USD/kg H2 | S1 | S2 | S3 |', '|---|---:|---:|---:|']
     for group in ('materials','utilities','waste','coproduct_revenue','fixed','capital','working_capital','financing','tax'):
@@ -550,8 +550,8 @@ def write_html(html_path, out, data, all_tables, *, s3_detail=None):
     html = TEMPLATE.read_text(encoding='utf-8')
     if data.get('release_artifacts'):
         html = html.replace('<!--__ATT_RELEASE_ARTIFACTS__-->',
-            '<p class="note"><a href="process_ree_on.svg">REE On process diagram</a> · '
-            '<a href="process_ree_off.svg">REE Off process diagram</a> · '
+            '<p class="note"><a href="process_ree_on.svg">REO Recovery On process diagram</a> · '
+            '<a href="process_ree_off.svg">REO Recovery Off process diagram</a> · '
             '<a href="ATT_Model_Audit.xlsx">Formula-linked material, energy, TEA and LCA audit workbook</a></p>')
     if 'avoided_emissions' in data:
         from biorefineries.ATT.analyses.avoided_emissions import report_section
@@ -612,10 +612,10 @@ def write_report(out, data, *, html_path=None, supplemental_pdf=False):
            'Uncommitted changes, active input SHA-256 fingerprints and dependency versions are recorded in provenance.json.',
            '',f'Report-generation QC: {len(qc)} PASS, 0 FAIL.',
            f"Full ATT suite: {verification.get('test_result','Not invoked by write_report; use --verify-tests for a release run')}.",
-           '', '| Scenario | REE | MSP (USD/kg H2) | Net GWP100 incl. GCC/REO (kg CO₂e/kg H₂) | Net OPEX (USD/year) | WHR (kW) | Residual heat (kW) |',
+           '', '| Scenario | REO recovery | MSP (USD/kg H2) | Net GWP100 incl. GCC/REO (kg CO₂e/kg H₂) | Net OPEX (USD/year) | WHR (kW) | Residual heat (kW) |',
            '|---|---|---:|---:|---:|---:|---:|']
     for r in all_tables['scenario_comparison']:
-        lines.append(f"| {r['scenario']} | {'On' if r['ree_enabled'] else 'Off'} | {r['hydrogen_msp_usd_per_kg']:.8f} | {r['net_gwp_kg_co2e']/r['hydrogen_kg']:.8f} | {r['net_annual_opex_usd']:.2f} | {r['waste_heat_delivered_kW']:.6f} | {r['external_heating_kW']:.6f} |")
+        lines.append(f"| {r['scenario']} | {'REO On' if r['ree_enabled'] else 'REO Off'} | {r['hydrogen_msp_usd_per_kg']:.8f} | {r['net_gwp_kg_co2e']/r['hydrogen_kg']:.8f} | {r['net_annual_opex_usd']:.2f} | {r['waste_heat_delivered_kW']:.6f} | {r['external_heating_kW']:.6f} |")
     reo_method = ''
     if 'avoided_emissions' in data:
         reo = data['avoided_emissions']['assumptions']['avoided_reo_production_emissions']
@@ -624,7 +624,7 @@ def write_report(out, data, *, html_path=None, supplemental_pdf=False):
                       'Upgrading burdens and market equivalence remain unresolved.')
     lines+=['','Net GWP100 includes GCC and configured potential REO avoided production, separately from the existing storage assumption.'
             + reo_method + ' Potential beach decomposition is excluded from Net GWP100. GWP100 before GCC/REO displacement is retained explicitly in the scenario, functional-unit and main-CI CSV tables.',
-            'REE economics: all six independent DCF roots agree; REO and CaCO3 revenues are credited once. Annualized cost stacks use screening capital recovery and keep DCF MSP separate. See REE_TEA_VERIFICATION.md for the numeric On/Off reconciliation.',
+            'REO recovery economics: all six independent DCF roots agree; REO and CaCO3 revenues are credited once. Annualized cost stacks use screening capital recovery and keep DCF MSP separate. See REE_TEA_VERIFICATION.md for the numeric On/Off reconciliation.',
             'All six balance rows use the common ATT flowsheet; S2/S3 WHR accounting leaves physical boundary streams unchanged.',
             '', 'Remaining scientific limitations: UCLA insoluble-residue/reagent basis and low-concentration recovery; unverified REO saleability and oxide basis; unresolved organics; lime assay/supply/handling; carbon-storage permanence; and host heat surplus, competing users and screening equipment costs.',
             'The H3 interpretation follows the prior supplied-PDF review recorded in scenario_docs/ATT_S3_DESIGN_BASIS.md; no new literature validation is claimed.']
@@ -664,6 +664,8 @@ def main():
                    help='Override the saved six-case JSON snapshot for the experimental comparison')
     p.add_argument('--audit-workbook', action='store_true',
                    help='Export the formula-linked audit workbook and both detailed process diagrams')
+    p.add_argument('--ccs-workbook', type=Path,
+                   help='Append spreadsheet-based CCS/45V supplemental analysis after report generation')
     args=p.parse_args()
     out=args.out or output_dir('avoided_emissions', root=ROOT/'results')
     html_path = out/REPORT_NAME if args.out else ROOT/'results'/REPORT_NAME
@@ -703,6 +705,9 @@ def main():
             base = detail['base']
             name = 'process_ree_on.svg' if ree == 'True' else 'process_ree_off.svg'
             export_connections(base['equipment_blocks'], base['equipment_connections'], out/name)
+    if args.ccs_workbook:
+        from biorefineries.ATT.analyses.s3_ccs_45v import integrate_report
+        integrate_report(html_path, args.ccs_workbook)
     print('Saved',html_path.resolve())
 
 if __name__=='__main__': main()

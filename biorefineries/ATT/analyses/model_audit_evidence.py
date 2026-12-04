@@ -16,7 +16,7 @@ REE_SHEET = "2. REE and CaCO3 Composition"
 ENERGY_SHEET = "Assumptions for energy analysis"
 PRESS_SOURCE = "Wiatrowski et al. (2026), Research Square, doi:10.21203/rs.3.rs-11088425/v1, Tables 1–2"
 ASSAY_NOTE = "User-provided UCLA clarification summarized in comprehensive_report.py _scientific_notes; original correspondence/assay unavailable"
-ALL = "S1–S3, REE on/off"
+ALL = "S1–S3, both REO recovery settings"
 GASES = ("H2", "CH4", "CO2", "CO")
 
 
@@ -224,7 +224,7 @@ def _write_experimental(book, comparisons):
         "Original experimental output or projection", "Current model output", "Original reporting basis", "Current reporting basis", "Signed output difference", "Absolute output difference", "Relative output difference",
         "Difference from input changes", "Difference from process transformations", "Unexplained residual difference", "C", "A", "B", "Original and adopted sources", "Calculation formula or code location",
         "Status", "Explanation", "Absolute input difference", "Relative input difference", "Output difference unit", "Input tolerance (absolute)"), rows,
-        note="S1 REE-on process values. A, B and C are independent codes. Formula-defined differences use aligned units and boundaries, including explicitly projected rather than measured lab outputs. Unavailable data are blank. See Gas Yield Calculations for measured inputs and controlled ash attribution.")
+        note="S1 process values with REO Recovery On. A, B and C are independent codes. Formula-defined differences use aligned units and boundaries, including explicitly projected rather than measured lab outputs. Unavailable data are blank. See Gas Yield Calculations for measured inputs and controlled ash attribution.")
     for row in range(5, ws.max_row + 1):
         for column in "MY":
             ws[f"{column}{row}"].number_format = "0.00%"
@@ -253,7 +253,7 @@ def _scope_and_consumer(filename, key):
     if ".inventory.lca." in key:
         return "LCA", ALL, "analyses/lca.py apply_att_gwp; analyses/inventory.py", "LCA"
     if ".downstream.ree_recovery." in key:
-        return "Mass Balance", "REE on", "system.py LC1 and RO1; units/_att.py ATTReeLeach and ATTReeRoaster", "Mass; energy; TEA; LCA"
+        return "Mass Balance", "REO On", "system.py LC1 and RO1; units/_att.py ATTReeLeach and ATTReeRoaster", "Mass; energy; TEA; LCA"
     if ".reactor." in key:
         return "Mass Balance", ALL, "system.py U2 setup; units/_att.py ATTReactor", "Mass; energy; TEA; LCA"
     return "Mass Balance", ALL, "system.py create_att_system; units/_att.py", "Mass; energy; TEA; LCA"
@@ -316,7 +316,7 @@ def _master_register(book, data, cfg, comparisons):
 
     for r, c in enumerate(comparisons, 5):
         refs = "'Experimental Design vs Model'!"
-        scope = "REE on" if any(s in c.parameter for s in ("REE", "LC1", "RO1", "Nd")) else ALL
+        scope = "REO On" if any(s in c.parameter for s in ("REE", "LC1", "RO1", "Nd")) else ALL
         if "High-grade Nd" in c.parameter or "16.7 wt%" in c.parameter:
             scope = "Reference only"
         role = "Calculated output" if c.a == "A8" else "Input / output comparison"
@@ -402,7 +402,7 @@ def _master_register(book, data, cfg, comparisons):
                 ("reo_credit", "Potential REO displacement", "kg CO2e/t wet"), ("net_gwp_kg_co2e", "Reported net GWP100", "kg CO2e/t wet")),
     }
     for scenario in data["tables"]["scenario_comparison"]:
-        scope = f"{scenario['scenario']} REE {'on' if scenario['ree_enabled'] else 'off'}"
+        scope = f"{scenario['scenario']} REO {'On' if scenario['ree_enabled'] else 'Off'}"
         for category, result_items in results.items():
             for key, item, unit in result_items:
                 if key in scenario:
@@ -626,8 +626,8 @@ def _downstream_comparisons(data, cfg, cells, links, chem, reg, cake, products, 
                    None, _component(own_streams,"fresh_oxalic_acid","TOTAL"), "Lab dose per insoluble residue mass", "kg/h modeled oxalic acid reagent", "Char solid mass; precipitation stoichiometric ceiling"),
         Comparison("Overall TREE recovery", nd_recovery, ree["overall_recovery"], "fraction of incoming TREE", "A6", "B6", "C5",
                    "Revised experimental brief; historical Nd assay in 261023 REE A18", "units/_att.py ATTReePrecipitation._run", "The baseline recovery applies to 737 mg TREE/kg dry presscake. The existing oxalate dose is checked for sufficiency.",
-                   nd_recovery, products["reo_component_kgph"], "Historical Nd run", "kg contained REO/h (REE on)", "Dry-presscake TREE concentration, recovery and REO/TREE"),
-        Comparison("Low-grade REE product grade", .013, ree["product_REO_wt_frac"], "kg TREE or REO/kg product", "A6", "B6", "C5",
+                   nd_recovery, products["reo_component_kgph"], "Historical Nd run", "kg contained REO/h (REO On)", "Dry-presscake TREE concentration, recovery and REO/TREE"),
+        Comparison("Low-grade REO coproduct grade", .013, ree["product_REO_wt_frac"], "kg TREE or REO/kg product", "A6", "B6", "C5",
                    ASSAY_NOTE, "units/_att.py ATTReeLeach._run and ATTReeRoaster; data/att.yaml downstream.ree_recovery",
                    "Low-concentration lab grade is stated as elemental TREE. Modeled grade uses oxide equivalent; the TREE-equivalent result assumes the model's 1.169 conversion.",
                    .013, products["reo_component_kgph"] / products["reo_stream_kgph"] / ree["REO_per_TREE"], "kg elemental TREE/kg lab product (approximate)", "kg equivalent TREE/kg modeled product", "REO grade target and REO/TREE factor", comparable_output=True, output_basis="kg TREE/kg product (approximate comparison)"),
@@ -697,7 +697,7 @@ def _write_issues(book):
         ("High", "UCLA", "CaCO3 assay and lab lime basis", "261023 REE A25 and energy B16:B18", "C1 uses commercial 1.1 mol lime/mol carbonate and 88% conversion; model cakes use waste-lime impurities and washing/drying.",
          "Laboratory approximately 97% cannot be imposed or quantified as a like-for-like gap until moisture and contaminant bases are established.", "Request CaCO3 mass yield and analytical basis, wet/dry test, impurities, dose purity and repeat results."),
         ("High", "UCLA", "REE feed, recovery and grade", "261023 REE A17:A18 and secondary UCLA clarification in comprehensive report", "LC1 applies the reference doses per model char, adds HCl for carbonate, transfers Nd recovery to a dilute mixed feed, and uses a 1.31% REO product.",
-         "REE revenues and potential avoided-production credit require the correct assay basis and performance. Many concentrations and cleanup requirements remain uncertain.",
+         "REO revenue and potential avoided conventional mixed REO production emissions require the correct assay basis and performance. Many concentrations and cleanup requirements remain uncertain.",
          "Request original low-concentration assay, dry solids dose basis, original insoluble-residue characterization, any corrected reagent recipe, pH, capture and leach yields, and TREE or REO basis."),
         ("High", "Advisor", "Mass/energy and cost boundaries", "ATT_S1_S2_DESIGN_BASIS_AND_LIMITATIONS.md and current complete audit", "The ATT plant receives delivered presscake and omits cultivation, upstream pressing, collection, catalyst system and any untracked-residue treatment.",
          "Defines whether reported MSP/GWP describe a gate-level study or a whole management chain.", "Agree which exclusions belong in the main reported boundary and which sensitivity cases the analysis should present."),

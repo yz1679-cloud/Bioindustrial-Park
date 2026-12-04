@@ -290,9 +290,9 @@ def _method_text():
             'Neither historical IPCC beach rot nor the former Bueno factor enters this calculation.')
 
 
-def _reo_method_text():
-    r = assumptions()['avoided_reo_production_emissions']
-    return (f'Potential avoided conventional mixed REO production: {r["emission_factor"]:g} kg CO₂e/kg contained REO, '
+def _reo_method_text(config):
+    r = config['avoided_reo_production_emissions']
+    return (f'Potential avoided conventional mixed REO production emissions use an emission factor of {r["emission_factor"]:g} kg CO₂e/kg contained REO, '
             f'substitution fraction {r["substitution_fraction"]:g}; {r["source"]}. '
             f'Reference product: {r["reference_product"]}. Boundary: {r["boundary"]}. {r["limitation"]}')
 
@@ -301,35 +301,36 @@ def report_section(data, sensitivity_image):
     """Portable optional-indicator tables, including physical gas accounting."""
     from html import escape
     potential = reference_rows(data, 'potential')
-    d = data['avoided_emissions']['assumptions']['avoided_sargassum_decomposition_emissions']
+    config = data['avoided_emissions']['assumptions']
+    d = config['avoided_sargassum_decomposition_emissions']
     parts = ['<section class="card" id="avoided-emissions"><h2>Net GWP100 and additional beach-decomposition scenario</h2>',
              '<p>Net GWP100 = GWP100 before GCC/REO displacement minus GCC and potential REO avoided production. Existing storage remains included once in GWP100 before GCC/REO displacement. '
              'Beach decomposition is excluded from Net GWP100 and baseline ATT LCA.</p>',
              '<p>'+escape(_method_text())+'</p>',
-             '<p>'+escape(_reo_method_text())+'</p>',
+             '<p>'+escape(_reo_method_text(config))+'</p>',
              '<p><button class="text-button" data-open-tab="S3-detail">S3 figures</button> | '
              '<a href="avoided_emissions_report.md">Equations, inputs and limitations</a> | '
              '<a href="avoided_emissions_sensitivity.csv">One-at-a-time sensitivity data</a></p>']
     for basis, unit in BASIS_LABELS.items():
-        parts.append('<h3>'+escape(unit)+'</h3><table><thead><tr><th>Scenario</th><th>REE</th>'
-                     '<th>GWP100 before GCC/REO displacement</th><th>GCC reduction</th><th>Avoided conventional mixed REO production</th><th>Net GWP100</th>'
+        parts.append('<h3>'+escape(unit)+'</h3><table><thead><tr><th>Scenario</th><th>REO recovery</th>'
+                     '<th>GWP100 before GCC/REO displacement</th><th>GCC reduction</th><th>Potential avoided conventional mixed REO production emissions</th><th>Net GWP100</th>'
                      '<th>Additional methane reduction</th><th>GWP100 with potential beach-decomposition avoidance</th></tr></thead><tbody>')
         for r in potential:
             if r['basis'] != basis:
                 continue
             values = ''.join(f'<td>{r[k]:.6f}</td>' for k in ('original_CI', 'avoided_gcc_production_emissions',
                              'avoided_reo_production_emissions', 'main_CI', 'avoided_sargassum_decomposition_emissions', 'expanded_CI'))
-            parts.append(f'<tr><td>{r["scenario"]}</td><td>{"On" if r["ree_enabled"] else "Off"}</td>{values}</tr>')
+            parts.append(f'<tr><td>{r["scenario"]}</td><td>{"REO On" if r["ree_enabled"] else "REO Off"}</td>{values}</tr>')
         parts.append('</tbody></table>')
     parts += ['<h3 id="potential-decomposition">Physical gases per tonne wet ATT presscake</h3><p>CH4 production and atmospheric CH4 are distinct. '
               'CO2 columns describe biogenic formation and receive no climate credit.</p>',
-              '<table><tr><th>Scenario</th><th>REE</th><th>CH4 produced</th><th>Atmospheric CH4</th>'
+              '<table><tr><th>Scenario</th><th>REO recovery</th><th>CH4 produced</th><th>Atmospheric CH4</th>'
               '<th>Anaerobic CO2</th><th>Aerobic CO2</th><th>Total biogenic CO2</th></tr>']
     for r in potential:
         if r['basis'] == 'per_tonne_wet_presscake':
             values = ''.join(f'<td>{r[k]:.6f}</td>' for k in ('anaerobic_ch4_kg','atmospheric_ch4_kg',
                              'anaerobic_co2_kg','aerobic_co2_kg','biogenic_co2_kg'))
-            parts.append(f'<tr><td>{r["scenario"]}</td><td>{"On" if r["ree_enabled"] else "Off"}</td>{values}</tr>')
+            parts.append(f'<tr><td>{r["scenario"]}</td><td>{"REO On" if r["ree_enabled"] else "REO Off"}</td>{values}</tr>')
     parts += ['</table><p>Independent one-at-a-time sensitivities vary anaerobic allocation, anaerobic biodegradability, '
               'aerobic mineralization and atmospheric methane realization. Each holds the remaining inputs fixed.</p>',
               f'<img src="data:image/png;base64,{sensitivity_image}" alt="Four independent decomposition sensitivities: methane climate impact and physical biogenic CO2" style="width:100%">',
@@ -353,11 +354,12 @@ def _write_outputs(out, data, *, include_pdf=True):
     lines = ['# ATT avoided-emission indicators', '', _method_text(), '',
              'Net GWP100 = GWP100 before GCC/REO displacement - GCC - potential REO displacement. GWP100 with potential beach-decomposition avoidance = Net GWP100 - atmospheric methane climate impact. '
              'The optional calculation never changes system impacts, TEA or H2 production.', '',
-             '## Avoided conventional mixed REO production', '', _reo_method_text(), '',
+             '## Potential avoided conventional mixed REO production emissions', '', _reo_method_text(payload['assumptions']), '',
              'Credit (kg CO₂e/h) = actual contained REO (kg/h) * emission factor * substitution fraction. '
              'Normalize by actual H2 component kg/h, or multiply by 1000 / actual dry or wet feed kg/h. '
-             'REE Off receives exactly zero. The total mineral/salt product mass receives no credit.', '',
-             'See [the REE/REO mass balance audit](../ree_recovery/ree_mass_balance_report.md).', '',
+             'The credit is zero with REO Recovery Off. REEs are still present in the feedstock and can remain in residues. The credit uses contained REO mass.', '',
+             ('See [the final model audit workbook](ATT_Model_Audit.xlsx) for the REE/REO stream inventory and LCA credit inputs.'
+              if data.get('release_artifacts') else 'See the comprehensive report for the REE/REO stream inventory.'), '',
              '## Equations', '',
              'For carbon-normalized organic formula CaHbOcNdSe, with a = 1:', '',
              '- y_CH4 = a/2 + b/8 - c/4 - 3d/8 - e/4',
@@ -384,14 +386,14 @@ def _write_outputs(out, data, *, include_pdf=True):
              f'GWP100: [IPCC errata]({d["reference_gwp_url"]}).', '',
              f'GCC remains {g["emission_factor"]:g} kg CO₂e/kg contained CaCO3: [{g["source"]}]({g["url"]}).', '',
              '## Active organic composition per tonne wet presscake', '',
-             '| Scenario | REE | Organics kg | C kg | H kg | O kg | N kg | S kg | Formula units kmol | Formula MW kg/kmol |',
+             '| Scenario | REO recovery | Organics kg | C kg | H kg | O kg | N kg | S kg | Formula units kmol | Formula MW kg/kmol |',
              '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|']
     for r in potential:
         if r['basis'] != 'per_tonne_wet_presscake':
             continue
         values = ' | '.join(f'{r[k]:.9f}' for k in ('organic_mass_kg','organic_C_kg','organic_H_kg','organic_O_kg',
                            'organic_N_kg','organic_S_kg','formula_unit_kmol','formula_mw_kg_per_kmol'))
-        lines.append(f'| {r["scenario"]} | {"On" if r["ree_enabled"] else "Off"} | {values} |')
+        lines.append(f'| {r["scenario"]} | {"REO On" if r["ree_enabled"] else "REO Off"} | {values} |')
     reference = next(r for r in potential if r['basis']=='per_tonne_wet_presscake')
     formula = 'C'+''.join(f'{e}{reference[f"formula_{e}_per_C"]:.8f}' for e in ('H','O','N','S'))
     lines += ['', f'First reference case organic formula: **{formula}**. Recomputed from native component formulas; not a hardcoded input.', '',
@@ -399,23 +401,23 @@ def _write_outputs(out, data, *, include_pdf=True):
               'The older carbon-fate ledger uses rounded AW_C = 12.011; its tiny carbon-mass difference is retained to preserve baseline reporting.', '']
     for basis, unit in BASIS_LABELS.items():
         lines += [f'## Reference results: {unit}', '',
-                  '| Scenario | REE | GWP100 before GCC/REO displacement | GCC reduction | Avoided conventional mixed REO production | Net GWP100 | Additional methane reduction | GWP100 with potential beach-decomposition avoidance |',
+                  '| Scenario | REO recovery | GWP100 before GCC/REO displacement | GCC reduction | Potential avoided conventional mixed REO production emissions | Net GWP100 | Additional methane reduction | GWP100 with potential beach-decomposition avoidance |',
                   '|---|---|---:|---:|---:|---:|---:|---:|']
         for r in potential:
             if r['basis']==basis:
                 values=' | '.join(f'{r[k]:.9f}' for k in ('original_CI','avoided_gcc_production_emissions','avoided_reo_production_emissions','main_CI',
                                  'avoided_sargassum_decomposition_emissions','expanded_CI'))
-                lines.append(f'| {r["scenario"]} | {"On" if r["ree_enabled"] else "Off"} | {values} |')
+                lines.append(f'| {r["scenario"]} | {"REO On" if r["ree_enabled"] else "REO Off"} | {values} |')
         lines.append('')
     lines += ['## Physical gas formation per tonne wet ATT presscake', '',
-              '| Scenario | REE | CH4 produced kg | Atmospheric CH4 kg | Anaerobic CO2 kg | Aerobic CO2 kg | Total biogenic CO2 kg |',
+              '| Scenario | REO recovery | CH4 produced kg | Atmospheric CH4 kg | Anaerobic CO2 kg | Aerobic CO2 kg | Total biogenic CO2 kg |',
               '|---|---|---:|---:|---:|---:|---:|']
     for r in potential:
         if r['basis']=='per_tonne_wet_presscake':
             values=' | '.join(f'{r[k]:.9f}' for k in ('anaerobic_ch4_kg','atmospheric_ch4_kg','anaerobic_co2_kg','aerobic_co2_kg','biogenic_co2_kg'))
-            lines.append(f'| {r["scenario"]} | {"On" if r["ree_enabled"] else "Off"} | {values} |')
+            lines.append(f'| {r["scenario"]} | {"REO On" if r["ree_enabled"] else "REO Off"} | {values} |')
     lines += ['', '## Independent one-at-a-time sensitivity', '', d['sensitivity_note'], '',
-              'S3 REE On; gas masses and climate impact below are per tonne actual wet presscake. '
+              'S3 with REO Recovery On. Gas masses and climate impact below are per tonne actual wet presscake. '
               'The full CSV includes all six cases and wet, dry and H2 bases.', '',
               '| Varied parameter | Value | CH4 produced kg | Atmospheric CH4 kg | Anaerobic CO2 kg | Aerobic CO2 kg | Total biogenic CO2 kg | Methane climate impact kg CO₂e |',
               '|---|---:|---:|---:|---:|---:|---:|---:|']
@@ -441,7 +443,7 @@ def _write_outputs(out, data, *, include_pdf=True):
     _figure(out, main, potential, include_pdf=include_pdf)
     from matplotlib import pyplot as plt
     fig = plt.figure(figsize=(13, 8.5))
-    fig.suptitle('One-at-a-time decomposition sensitivities | S3 REE On', fontsize=16, y=.96)
+    fig.suptitle('One-at-a-time decomposition sensitivities | S3 REO On', fontsize=16, y=.96)
     fig.text(.09,.88,'All other inputs fixed. Dotted lines mark reference inputs; gas formation and methane climate impact are distinct.',fontsize=9)
     draw_decomposition_sensitivity(fig, sensitivity)
     fig.text(.09,.06,'Aerobic reference assumes transfer of anaerobic BI; no independent aerobic validation. Biogenic CO2 formation receives no climate credit.',fontsize=8)
@@ -493,7 +495,7 @@ def _figure(out, rows, potential, *, include_pdf=True):
     ax.bar([i-.2 for i in x], [r['expanded_CI'] for r in selected], .4, label='Net GWP100: GCC + potential REO; without decomposition')
     ax.bar([i+.2 for i in x], [r['expanded_CI'] for r in companion], .4, label='Potential additional beach-decomposition avoidance')
     ax.scatter(x,[r['original_CI'] for r in selected],marker='D',s=25,color='#233746',label='GWP100 before GCC/REO displacement',zorder=4)
-    ax.set_xticks(x, [f'{r["scenario"]}\nREE {"On" if r["ree_enabled"] else "Off"}' for r in selected])
+    ax.set_xticks(x, [f'{r["scenario"]}\n{"REO On" if r["ree_enabled"] else "REO Off"}' for r in selected])
     ax.set_ylabel('kg CO₂e/kg H₂')
     ax.set_title(f'GCC/REO-adjusted Net GWP100 and potential decomposition effect (CH4 GWP100 = {selected[0]["ch4_gwp100"]:g})')
     ax.axhline(0, color='black', linewidth=.7)
