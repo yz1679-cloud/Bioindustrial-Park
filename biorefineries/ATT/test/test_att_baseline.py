@@ -48,25 +48,29 @@ S1_METRICS = {
     # REE-on GWP pins include upstream emissions from fresh NaOH supplied to LC1.
     # C1 at 70 C; equilibrium heat recovery and original utility efficiencies;
     # virtual sensible carriers remain liquid and EC1 uses exact enthalpy.
-    "MSP_USD_per_kg_H2": 1.73771773,
-    "GWP_kgCO2e_per_kg_H2": 16.10173231,
-    "FCI_MUSD": 15.34047798,
-    "AOC_MUSD_per_yr": 3.67856359,
+    # Fresh makeup is now 50 wt% aqueous NaOH. Its water and existing
+    # aqueous enthalpy reference change heating, evaporation and loop
+    # entrainment; cost/GWP remain per kg effective NaOH. Pins refreshed
+    # from results/naoh_solution/check_values.json; tolerances unchanged.
+    "MSP_USD_per_kg_H2": 1.77410133,
+    "GWP_kgCO2e_per_kg_H2": 16.47319353,
+    "FCI_MUSD": 15.38986867,
+    "AOC_MUSD_per_yr": 3.79080834,
     "H2_t_per_yr": 3260.96320,
-    "fresh_NaOH_t_per_yr": 3892.54279,
-    "Ca_OH_2_used_t_per_yr": 47260.30265,
-    "U2_heat_duty_MJ_per_kg_dry": 9.53964484,
+    "fresh_NaOH_t_per_yr": 3909.10783,
+    "Ca_OH_2_used_t_per_yr": 47258.16720,
+    "U2_heat_duty_MJ_per_kg_dry": 9.67647474,
     "dry_feed_t_per_day": 120.7001,
 }
-S1_STORED_CARBON_CREDIT = -8.46765538        # kg CO2e per kg H2, in the net GWP
-S1_GWP_WITHOUT_CREDIT = 24.56938769
+S1_STORED_CARBON_CREDIT = -8.46734421        # kg CO2e per kg H2, in the net GWP
+S1_GWP_WITHOUT_CREDIT = 24.94053774
 
 # ---- S2 (analyses/marine_tea.evaluate_case; the S1 process with the S2 TEA and heat-recovery accounting) -------
 S2_WHR_UTILIZED_KW = 1819.05804704
 # (engine sources, MSP, GWP, FCI [USD]); 7920 h underway
 S2_CASES = {
-    "no WHR": (2.00875423, 16.10173231, 19175597.47),
-    "all WHR": (1.95362195, 14.80449881, 20065371.90),
+    "no WHR": (2.04601048, 16.47319353, 19237335.84),
+    "all WHR": (1.99087819, 15.17596004, 20127110.27),
 }
 
 

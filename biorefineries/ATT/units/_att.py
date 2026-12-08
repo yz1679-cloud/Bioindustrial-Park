@@ -37,6 +37,7 @@ _ATT = _ATT_DATA["reactor"]
 _ATT_DOWNSTREAM = _ATT_DATA["downstream"]
 _EQUIPMENT = _ATT_DATA["inventory"]["equipment_sizing"]   # sizing of equipment BioSTEAM has no unit model for
 _NAOH_HEAT_OF_SOLUTION_kJ_per_kg = float(_ATT_DOWNSTREAM["naoh_heat_of_solution_kJ_per_kg"])
+_FRESH_NAOH_MASS_FRACTION = float(_ATT_DATA["feed_preparation"]["fresh_naoh_wt_frac"])
 
 _SARGASSUM_ASH_IDS = (
     "Ash",
@@ -496,6 +497,7 @@ class _ATTReeTank(bst.MixTank, isabstract=True):
         for name in self.auxiliary_unit_names:
             self.parallel[name] = 1
         duty = float(sum(s.Hnet for s in self.outs) - sum(s.Hnet for s in self.ins))
+        duty -= getattr(self, "_aqueous_makeup_enthalpy_correction_kJph", 0.0)
         T = self.ins[0].T
         if duty < 0.0:
             _att_proxy_exchanger(self, "cooler", duty, T + 10.0, T, hxn_ok=True)
@@ -538,13 +540,17 @@ class ATTReeLeach(_ATTReeTank):
         return hcl_experimental_kmol, hcl_leach_kmol, 2.0 * float(cake.imol["Na2CO3"])
 
     def water_demand_kgph(self):
-        """Combined water makeup before condensate, excluding water in the HCl feed."""
+        """Clean dilution-water demand after HCl and NaOH solution water."""
         cake = self.ins[0]
         solids_kgph = sum(self._solids(cake).values())
         _, hcl_leach, hcl_carbonate = self._hcl_doses(cake, solids_kgph)
         hcl_solution = (hcl_leach + hcl_carbonate) * cake.chemicals["HCl"].MW / self._hcl_mass_fraction
-        return (max(self.leach_liquor_kg_per_kg_char * solids_kgph - hcl_solution, 0.0)
-                + self._oxalate_water_demand(cake, solids_kgph))
+        fresh_naoh_kmolph = max(hcl_leach + hcl_carbonate
+                               - 2.0 * float(cake.imol["Na2CO3"])
+                               - float(cake.imol["NaOH"]), 0.0)
+        naoh_solution_water = fresh_naoh_kmolph * cake.chemicals["NaOH"].MW * (1.0 / _FRESH_NAOH_MASS_FRACTION - 1.0)
+        return max(max(self.leach_liquor_kg_per_kg_char * solids_kgph - hcl_solution, 0.0)
+                   + self._oxalate_water_demand(cake, solids_kgph) - naoh_solution_water, 0.0)
 
     def _run(self):
         cake, hcl, water, fresh_naoh, condensate = self.ins
@@ -572,13 +578,17 @@ class ATTReeLeach(_ATTReeTank):
         by_naoh = min(n_naoh, left)
         left -= by_naoh
         fresh_naoh.empty()
-        fresh_naoh.phase = "s"
+        fresh_naoh.phase = "l"
         fresh_naoh.imol["NaOH"] = left
+        fresh_naoh.imass["Water"] = float(fresh_naoh.imass["NaOH"]) * (1.0 / _FRESH_NAOH_MASS_FRACTION - 1.0)
+        fresh_naoh.T = float(_ATT_DATA["feed_preparation"]["fresh_naoh_temperature_K"])
+        self._aqueous_makeup_enthalpy_correction_kJph = aqueous_naoh_enthalpy_correction_kJph(fresh_naoh)
         nacl_kmol = 2.0 * by_carbonate + by_naoh + left
         pool["Na2CO3"] -= by_carbonate * mw["Na2CO3"]
         pool["NaOH"] -= by_naoh * mw["NaOH"]
         pool["NaCl"] += nacl_kmol * mw["NaCl"]
         pool["Water"] += (by_carbonate + by_naoh + left) * mw["Water"]
+        pool["Water"] += float(fresh_naoh.imass["Water"])
         co2.empty()
         co2.phase = "g"
         co2.imol["CO2"] = by_carbonate
@@ -1992,7 +2002,7 @@ class NaOHEvaporator(bst.Unit):
 
     Only water in excess of ``max_water_kgph`` is evaporated; that limit is
     set by the system so the liquor reaches the target NaOH/(NaOH + H2O)
-    after the fresh solid-NaOH makeup added in M1. If the liquor already
+    after the fresh aqueous-NaOH makeup (including its water) added in M1. If the liquor already
     holds less water, nothing is evaporated.
 
     Simple model (no electrolyte property correlations):

@@ -104,7 +104,7 @@ att:
     ec1_concentration_target:
       workbook: "'Water left in recovered NaOH' = 50 wt% (a water fraction)"
       model_value: "NaOH = 50 wt% of the total recycle liquor (NaOH + Na2CO3 + water); water is then ~41 wt%"
-      decision: "User decision 2026-10-09: not binding. Model evaporates only the excess water so that NaOH/(NaOH + H2O) = 50 wt% after the fresh solid-NaOH makeup (Na2CO3 is mostly crystalline and excluded)."
+      decision: "Model evaporates only excess water so NaOH/(NaOH + H2O) = 50 wt% after fresh aqueous-NaOH makeup, including its water (Na2CO3 is mostly crystalline and excluded)."
 
   feed_preparation:
     # Feed composition (data/feedstock.yaml, NLR Sargassum preprint): the
@@ -180,11 +180,10 @@ att:
         belt_conveyor: [4.0, 6.0]
         superheated_steam: [2.5, 2.5]
         heat_pump_electric: [0.5, 1.1]
-    fresh_naoh_form: solid
-    fresh_naoh_wt_frac: 1.0
+    fresh_naoh_form: aqueous_solution
+    fresh_naoh_wt_frac: 0.50
     fresh_naoh_temperature_K: 298.15
-    # Fresh solid NaOH is added in M1 and dissolves in the water of the wet
-    # feed (there is no separate makeup mixer).
+    # Both fresh_naoh_solid (historical ID) and leachate_naoh carry this solution.
   reactor:
     target_temperature_K: 773.15
     heat_loss_fraction: 0.05
@@ -503,8 +502,9 @@ att:
     # carbonate buildup is quantified.
     whole_liquor_recycle_fraction: 0.95
 
-    # EC1 (single-effect vacuum evaporator, 90 C). Fresh solid NaOH is added
-    # in M1 with the feed. EC1 evaporates only the water in excess of what
+    # EC1 (single-effect vacuum evaporator, 90 C). Fresh aqueous NaOH is added
+    # in M1 with the feed; its water reduces the recycle water allowance.
+    # EC1 evaporates only the water in excess of what
     # keeps the recycle liquor at NaOH/(NaOH + H2O) = recycle_naoh_wt_frac
     # after the makeup; it evaporates nothing if the liquor already holds
     # less water (user decision 2026-10-09: minimum evaporation, the 50 %
@@ -640,7 +640,7 @@ att:
       dryer_backup_fuel: [input, fuel, "Not used in the baseline (zero flow)."]
       dissolution_water: [input, process_water, "D1 dissolution water."]
       lime: [input, reagent, "Ca(OH)2, stoichiometric x lime_equiv."]
-      fresh_naoh_solid: [input, reagent, "Solid NaOH makeup (dissolved in M1)."]
+      fresh_naoh_solid: [input, reagent, "50 wt% aqueous NaOH makeup; historical stream ID retained."]
       h2_product: [output, main_product, "Compressed hydrogen-rich product gas at 2 MPa, without PSA; H2 component mass is less than total gas mass."]
       u3_tail_gas: [output, coproduct_offgas, "Inactive placeholder in the current scenarios because PSA is disabled; PSA sensitivity cases route tail gas to the U2 burner."]
       caco3_cake: [output, coproduct, "CaCO3 cake with excess Ca(OH)2 and entrained liquor. TEA assumes complete recovery and sale of modeled CaCO3 content without detailed impurity purification; the remaining cake is accounted for separately as disposal."]

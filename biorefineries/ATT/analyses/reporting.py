@@ -482,7 +482,7 @@ def _crystallization_audit(sys):
         "should be 0")
     add(S, "Total mass: in - out", float(ec1_in.F_mass) - float(ec1_out.F_mass) - float(ec1_cond.F_mass), "kg/h",
         "should be 0")
-    add(S, "Fresh solid NaOH added in M1", float(s["fresh_naoh_solid"].imass["NaOH"]), "kg/h", "M1 makeup")
+    add(S, "Effective NaOH in fresh solution added in M1", float(s["fresh_naoh_solid"].imass["NaOH"]), "kg/h", "M1 makeup")
 
     # Fate of the Na2CO3.
     S = "4 Na2CO3 recycle and losses"
@@ -687,9 +687,11 @@ def _opex_detail(sys, result):
                          accounting=purchased))
 
     P = tea_mod._T["prices"]
-    for ID, name, key in (("fresh_naoh_solid", "NaOH (solid, 100 %)", "NaOH"), ("lime", "Ca(OH)2", "CaOH2"),
+    for ID, name, key in (("fresh_naoh_solid", "NaOH (50 wt% solution; effective NaOH basis)", "NaOH"), ("lime", "Ca(OH)2", "CaOH2"),
                           ("dissolution_water", "Process water", "process_water")):
-        add(name, float(s[ID].F_mass) / dry, "kg", s[ID].price, "USD/kg", s[ID].cost * hours, P[key]["source"],
+        quantity = float(s[ID].imass["NaOH"]) if key == "NaOH" else float(s[ID].F_mass)
+        price = float(P[key]["value"]) if key == "NaOH" else s[ID].price
+        add(name, quantity / dry, "kg", price, "USD/kg", s[ID].cost * hours, P[key]["source"],
             P[key].get("year", "not stated"), "purchased")
     for ID, label in (("f2_wash_water", "Process water (F2 washing)"), ("f1_wash_water", "Process water (F1 washing)")):
         water = s[ID]

@@ -53,6 +53,7 @@ prices:   # USD per kg of stream unless noted (per wet kg for the Sargassum feed
 
   NaOH:
     value: 0.405
+    unit: USD/kg effective NaOH in purchased 50 wt% aqueous solution
     range: [0.35, 0.526]
     source: "User decision 2026-11-04: U.S. Gulf spot export FOB 405 USD/t in Q3 2025 (475 USD/t in Q2 2025; JBI caustic soda price table, https://jbi.org.jm/caustic-soda/); an index value of 379 USD/t for the U.S. (IMARC, https://www.imarcgroup.com/news/caustic-soda-price-index). The product form (solution or solid flakes, which cost more) and the delivery basis are not stated, so the value remains a market estimate, not a quote. Previous value 0.35 (SaBRe tea.yaml baseline, no literature source), now the low end of the range; the high value 0.2384 USD/lb is from biorefineries/lactic/_process_settings.py."
   CaOH2:                 # fresh (purchased) lime; ATT S1 uses free waste lime (price 0, scenarios.tea_config)
@@ -164,7 +165,7 @@ stream_prices:
   scrubber_dryer_backup_fuel: "Backup fuel port of the drum dryer: zero flow in the baseline, price 0."
   caco3_dryer_backup_fuel: "Backup fuel port of the drum dryer: zero flow in the baseline, price 0."
   u3_tail_gas: "Port for PSA tail gas burned in U2: zero without a PSA; with a PSA its fuel value is credited as natural gas displaced (voc item), not as a price."
-  fresh_naoh_solid: "prices.NaOH (0.405 USD/kg): U.S. Gulf export spot price of Q3 2025, product form not stated (prices.NaOH.source)."
+  fresh_naoh_solid: "Historical ID: 50 wt% aqueous NaOH. prices.NaOH per kg effective NaOH; 0.2025 USD/kg solution. Price source/form remains to be verified."
   lime: "0 for the waste carbide lime (scenario att_s1 lime: waste, a free by-product of an acetylene plant, user decision); a purchased lime would cost prices.CaOH2 (USGS 2026)."
   scrubber_lime: "0 for the waste carbide lime (as lime)."
   dissolution_water: "prices.process_water (Humbird et al. 2011)."
@@ -172,7 +173,7 @@ stream_prices:
   f2_wash_water: "prices.process_water (Humbird et al. 2011); zero flow in the baseline because condensate is used."
   scrubber_makeup_water: "prices.process_water (Humbird et al. 2011)."
   leach_water: "prices.process_water (Humbird et al. 2011); zero flow in the baseline because condensate is used."
-  leachate_naoh: "prices.NaOH; zero flow in the baseline."
+  leachate_naoh: "50 wt% aqueous NaOH; prices.NaOH per kg effective NaOH, not per kg solution."
   fresh_hcl: "prices.HCl_31 (0.20 USD/kg of 31 wt % solution); assumption with market-news cross-check in its source."
   fresh_oxalic_acid: "prices.oxalic_acid (0.60 USD/kg); assumption inside the U.S. range of its cross-check."
   h2_product: "The solved minimum selling price (ATTTEA.solve_price) per kg of product gas, restated per kg of H2."

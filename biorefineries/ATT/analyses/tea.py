@@ -138,7 +138,12 @@ def _apply_prices(sys, p, offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None):
     s = inv._streams(sys)
     s["att_sargassum_feed"].price = (float(_PRICE["sargassum"]["value"]) if feedstock_usd_per_wet_t is None
                                      else float(feedstock_usd_per_wet_t) / 1e3)
-    s["fresh_naoh_solid"].price = p["NaOH"]
+    # NaOH prices are per kg effective NaOH, not per kg purchased solution.
+    for ID in ("fresh_naoh_solid", "leachate_naoh"):
+        if ID in s:
+            st = s[ID]
+            fraction = float(st.imass["NaOH"]) / float(st.F_mass) if st.F_mass else 0.5
+            st.price = p["NaOH"] * fraction
     # The price is per kg of Ca(OH)2; the waste carbide lime stream also carries water and impurities.
     for ID in ("lime", "scrubber_lime"):
         if ID in s:
@@ -147,7 +152,7 @@ def _apply_prices(sys, p, offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None):
     s["dissolution_water"].price = p["process_water"]
     if "ree_product" in s:                                      # REE recovery: reagents and the sale of the roasted product
         s["fresh_hcl"].price, s["fresh_oxalic_acid"].price = p["HCl_31"], p["oxalic_acid"]
-        s["leach_water"].price, s["leachate_naoh"].price = p["process_water"], p["NaOH"]
+        s["leach_water"].price = p["process_water"]
         product = s["ree_product"]
         product.price = p["REO"] * float(product.imass["REO"]) / float(product.F_mass) if float(product.F_mass) > 0.0 else 0.0
     if "scrubber_makeup_water" in s:

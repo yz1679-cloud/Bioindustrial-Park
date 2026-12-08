@@ -55,7 +55,9 @@ class REETeaVerificationTests(unittest.TestCase):
                 # Equilibrium thermal allocation changes incremental HXN capital.
                 self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.38936121,delta=1.38936121e-5)
                 self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],427885.84,delta=5000.)
-                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720294.88,delta=2.)
+                # Aqueous makeup changes liquor entrainment and contained
+                # carbonate sales slightly; REO mass and its price are unchanged.
+                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720276.31,delta=2.)
 
 
 if __name__=='__main__': unittest.main()

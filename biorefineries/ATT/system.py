@@ -294,7 +294,7 @@ def create_att_system(
     naoh_recycle = bst.Stream("naoh_recycle")
     fresh_naoh_solid = bst.Stream(
         "fresh_naoh_solid",
-        phase="s",
+        phase="l",  # Historical ID retained; purchased 50 wt% aqueous NaOH.
         T=_ATT_FEED_PREP["fresh_naoh_temperature_K"],
         P=101325.0,
     )
@@ -338,9 +338,8 @@ def create_att_system(
     # M1 - ATT feed preparation
     #
     # M1 combines the conditioned Sargassum with the recycle liquor (EC1
-    # concentrate) and the fresh SOLID NaOH makeup, which dissolves in the
-    # water of the wet feed. Fresh NaOH = gross requirement minus the NaOH
-    # recovered in the recycle liquor; no water is added.
+    # concentrate) and fresh aqueous NaOH makeup. Effective fresh NaOH =
+    # gross requirement minus recovered NaOH; solution water joins M1 too.
     # --------------------------------------------------------------
     M1 = bst.Mixer(
         "M1",
@@ -353,14 +352,17 @@ def create_att_system(
     )
 
     @M1.add_specification(run=True)
-    def adjust_solid_naoh_makeup():
+    def adjust_naoh_solution_makeup():
         required_naoh_kgph = required_gross_naoh_kgph()
         recovered_naoh_kgph = float(naoh_recycle.imass["NaOH"])
         fresh_naoh_kgph = max(required_naoh_kgph - recovered_naoh_kgph, 0.0)
 
         fresh_naoh_solid.empty()
         fresh_naoh_solid.imass["NaOH"] = fresh_naoh_kgph
-        fresh_naoh_solid.phase = "s"
+        fresh_naoh_solid.imass["Water"] = fresh_naoh_kgph * (
+            1.0 / float(_ATT_FEED_PREP["fresh_naoh_wt_frac"]) - 1.0
+        )
+        fresh_naoh_solid.phase = "l"
         fresh_naoh_solid.T = _ATT_FEED_PREP["fresh_naoh_temperature_K"]
         fresh_naoh_solid.P = 101325.0
 
@@ -369,14 +371,12 @@ def create_att_system(
         M1._fresh_naoh_makeup_kgph = fresh_naoh_kgph
 
         # M1 is adiabatic, so the true U2 feed enthalpy is ThermoSTEAM's
-        # value plus the heat-of-solution correction of the NaOH(aq) recycle
-        # liquor (ThermoSTEAM treats dissolved NaOH as subcooled molten
-        # NaOH). The fresh NaOH enters as a solid, whose enthalpy is the
-        # same in ThermoSTEAM and in reality; its heat of solution only
-        # raises the true feed temperature, not the feed enthalpy, so it
-        # needs no correction.
-        U2.aqueous_feed_enthalpy_correction_kJph = (
-            aqueous_naoh_enthalpy_correction_kJph(naoh_recycle)
+        # value plus the existing aqueous reference correction of both
+        # NaOH-bearing liquid feeds. Fresh solution is already dissolved;
+        # its dissolution heat is not released a second time in M1.
+        U2.aqueous_feed_enthalpy_correction_kJph = sum(
+            aqueous_naoh_enthalpy_correction_kJph(stream)
+            for stream in (naoh_recycle, fresh_naoh_solid)
         )
 
     # --------------------------------------------------------------
@@ -1140,7 +1140,8 @@ def create_att_system(
     # Only the water in excess of what the target concentration allows
     # after the fresh NaOH makeup (added in M1) is evaporated:
     #
-    #     water_max = gross NaOH * (1 - x) / x,   x = NaOH/(NaOH + H2O)
+    #     water_max = gross NaOH * (1 - x) / x - fresh solution water
+    #     x = NaOH/(NaOH + H2O)
     #
     # No evaporation if the liquor already holds less water. EC1 is a simple
     # model: latent-heat duty, constant boiling-point elevation and a fixed
@@ -1163,10 +1164,11 @@ def create_att_system(
 
     @EC1.add_specification(run=True)
     def set_ec1_water_limit():
-        EC1.max_water_kgph = (
+        EC1.max_water_kgph = max(0.0,
             required_gross_naoh_kgph()
             * (1.0 - target_naoh_wt_frac)
             / target_naoh_wt_frac
+            - float(fresh_naoh_solid.imass["Water"])
         )
 
     # XL1 - salt crystallizer on the EC1 concentrate: the NaCl and KCl of the seaweed ash leave as a salt cake; the clarified liquor

@@ -20,9 +20,10 @@ lca:
       value: 1.12
       range: [0.63, 2.16]
       unit: kg CO2e/kg NaOH (100 %)
-      source: "ATT collaborators' emission-factor table (workbook 'Assumptions for energy analysis')"
+      source: "City of Winnipeg, South End Plant Process Selection Report, Appendix 7, Emission factors, PDF p. 3: 'Sodium hydroxide, 50% in H2O, production mix, NaOH', factor 1.12. ATT retains the factor per kg effective NaOH in the supplied 50 wt% aqueous product."
+      url: https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2012/682-2012/682-2012_appendix_h-wstp_south_end_plant_process_selection_report/appendix%207.pdf
       boundary: cradle-to-gate
-      note: "Cross-check (2026-11-04): membrane-cell chlor-alkali about 0.78 kg CO2e/kg NaOH (1.31 kWh/kg at 0.386 kg CO2e/kWh, European grid; RSC Green Chem. supplementary information, https://www.rsc.org/suppdata/d4/gc/d4gc05568c/d4gc05568c1.pdf) and 1.05 kg CO2e/kg (DEISO illustrative case study, https://dei.so/case-study/lca-sodium-hydroxide-production-chemical-industry/). 1.12 is the collaborators' value, inside the stated range; the grid and allocation behind it are not known."
+      note: "Applied to the NaOH component mass of purchased 50 wt% aqueous solution, not total solution mass; stream CF is 0.56 kg CO2e/kg solution. The effective-NaOH denominator is retained as specified for ATT; the cited appendix does not resolve the underlying dataset reference flow, database/version, geography, UUID, allocation or LCIA method. No separate water-supply burden is added for water carried in purchased reagent solution."
     CaOH2_limestone:
       value: 0.91
       range: [0.59, 1.00]
@@ -60,11 +61,16 @@ lca:
       source: "Zib et al. 2021 (as above); value as provided"
       boundary: operational energy of US wastewater treatment (process CH4/N2O not included)
     H2SO4:
-      value: 0.04447
+      value: 0.127
       unit: kg CO2e/kg H2SO4 (100 %)
-      source: "GREET, as used in biorefineries/lactic/_process_settings.py (project)"
+      source: "OWWA/WEAO, Water/Wastewater Utility GHG Emissions Inventory Tool User Guide V04 (August 1, 2024), Table 13, printed p. 12 / PDF p. 15; sulfuric acid row cites Spolana EPD 2023 (2021), Europe."
+      url: https://owwa.ca/app/uploads/2025/08/GHG-Inventory-Tool-User-Guide_V04.pdf#page=15
+      source_value: 0.120
+      source_unit: kg CO2e/kg 94.5 wt% sulfuric acid product
+      source_H2SO4_mass_fraction: 0.945
+      conversion: "0.120 / 0.945 = 0.126984126984... kg CO2e/kg pure H2SO4; rounded implemented factor 0.127."
       boundary: cradle-to-gate
-      note: "Taken from the lactic project; not independently verified."
+      note: "Replaces the previous GREET/lactic proxy 0.04447. Applied to _h2so4_kgph, the stoichiometric pure-H2SO4 (100% equivalent) demand, not total solution mass. Neutralization is off-flowsheet: no physical sulfuric-acid solution concentration or dilution-water feed is modeled. The 94.5 wt% concentration is source-product metadata only."
     inert_landfill:
       # NOT COUNTED (user decision 2026-10-17): landfill of the solid residues is excluded from the GWP, so the
       # factor is 0. The earlier screening proxy was 0.02205 kg CO2e/kg waste (EPA WARM, below).
@@ -217,7 +223,7 @@ lca:
     scrubber_dryer_backup_fuel: "Zero flow in the baseline; no factor."
     caco3_dryer_backup_fuel: "Zero flow in the baseline; no factor."
     u3_tail_gas: "Zero without a PSA; with a PSA the natural gas it displaces is credited (process impact)."
-    fresh_naoh_solid: "emission_factors.NaOH (collaborators; cross-check in its note)."
+    fresh_naoh_solid: "Historical ID: 50 wt% aqueous NaOH. emission_factors.NaOH applied to contained NaOH mass."
     lime: "0 kg CO2e/kg: waste carbide lime is burden-free (scenario att_s1, scenarios.lca_overrides); a purchased lime would use emission_factors.CaOH2_limestone."
     scrubber_lime: "0 kg CO2e/kg: waste carbide lime is burden-free (as lime)."
     dissolution_water: "emission_factors.water_supply (Zib et al. 2021)."
@@ -225,7 +231,7 @@ lca:
     f2_wash_water: "emission_factors.water_supply (Zib et al. 2021); zero flow in the baseline."
     scrubber_makeup_water: "emission_factors.water_supply (Zib et al. 2021)."
     leach_water: "OPEN GAP: no factor (counts as 0); zero flow in the baseline because condensate is used."
-    leachate_naoh: "emission_factors.NaOH, applied to fresh solid NaOH supplied to LC1."
+    leachate_naoh: "50 wt% aqueous NaOH supplied to LC1; emission_factors.NaOH applied to contained NaOH mass."
     fresh_hcl: "Provisional EPD-derived 31% solution factor, emission_factors.HCl_31; former baseline 0 via factor override."
     fresh_oxalic_acid: "Provisional industrial LCA proxy, emission_factors.oxalic_acid; product hydrate basis unverified; former baseline 0 via factor override."
     h2_product: "Functional unit (1 kg H2); the product gas also holds CH4, CO and CO2, which are not credited."

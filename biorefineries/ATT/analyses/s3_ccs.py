@@ -164,7 +164,6 @@ def collect(workbook_v, workbook_q, model):
         common.update(h2_kgph=q[47], hours=q[48])
         for row in list(BASE_ROWS.values())+list(COMMON_ROWS.values()):
             check(name, f'Shared 45V/45Q input {col}{row}', v[row], q[row])
-        check(name, 'Corrected workbook combustion-only input', common['ng'], 10.3171)
         b = dict(case=name, **{k:v[row] for k, row in BASE_ROWS.items()}, ci_adjustment=v[49])
         # PWA and other eligibility are independently assumed, as requested.
         policies = {'45V': dict(duration=v[59], pwa=True),
@@ -236,7 +235,7 @@ def collect(workbook_v, workbook_q, model):
                                   boiler_NG_LHV_kW=process['boiler_NG_LHV_kW'] if key=='ng' else '',
                                   fired_CO2_kg_per_kg_H2=fired if key=='ng' else '',
                                   boiler_CO2_kg_per_kg_H2=boiler if key=='ng' else ''))
-            if key!='ng':
+            if status == 'ROUNDING':
                 check(name, 'Model baseline '+key, source, number, tolerance=tolerance)
         financial = {x['parameter']:x['value'] for x in model['tables']['dcf_financial_assumptions']}
         check(name, 'ATT discount rate', common['discount_rate'], financial['IRR'])
@@ -259,7 +258,7 @@ def supporting_tables(cases):
                                    MSP_change_percent=100*(msp/b['msp']-1), GWP_kgCO2e_per_kg_H2=gwp,
                                    GWP_change_percent=100*(gwp/b['gwp']-1)))
         specs = [
-            ('Direct NG combustion CO₂ intensity',c['ng'],'kg CO₂/kg H₂','Corrected S3 REO ON inventory; shared workbook assumption for REO OFF'),
+            ('Direct NG combustion CO₂ intensity',c['ng'],'kg CO₂/kg H₂','Supplied workbook capture basis; differences from current model disclosed below'),
             ('CO₂ capture efficiency',c['efficiency'],'fraction','Kazemifar (2022), p. 202'),
             ('Capture cost including compression',c['capture_cost'],'USD/t CO₂','Kazemifar (2022), Table 3; rounded from 79.6'),
             ('Pipeline transportation cost',c['transport_cost'],'USD/t CO₂','Kazemifar (2022), Table 12; representative value'),
@@ -417,10 +416,13 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
             '<a href="#ccs-45v">45V analysis</a><a href="#ccs-45q">45Q analysis</a></nav>'
             '<section class="report-section" id="ccs-overall"><h2>1 · Overall results comparison</h2>'
             '<p>Adding CCS substantially reduces net GWP100 while increasing MSP. Both incentives partially offset the additional '
-            'CCS cost; 45V gives a slightly greater economic benefit under these assumptions. Neither incentive changes physical '
+            'CCS cost. The policy with the larger discounted credit gives the lower MSP under the supplied assumptions. Neither incentive changes physical '
             'emissions or GWP. 45V and 45Q are mutually exclusive scenarios.</p><div class="grid2">')
     body += ''.join(figure(a) for a in assets if not a['policy'])+'</div>'
     body += html_table(tables['overall_comparison'],columns)
+    body += '<p>'+ '; '.join(
+        f'{r["case"]}: '+min(r['policies'],key=lambda p:r['policies'][p]['msp'])+
+        ' gives the lower MSP after the levelized credit' for r in cases)+'.</p>'
     body += ('<p class="note">All GWP values exclude beach-decomposition credit and retain the S3 avoided conventional CaCO₃ '
              'and REO production credits. Percentage changes are calculated from each configuration’s own S3 baseline. '
              'The 45V workbook H68 / summary K8 cross-reference uses the REO ON denominator for REO OFF; that source '
@@ -432,8 +434,11 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
     body += ('<div class="callout"><b>Model reconciliation:</b> The finalized residual fuel inventories give '+
              '; '.join(f'{r["case"]}: {r["inventory"]["fired"]:.9f} fired + {r["inventory"]["boiler"]:.9f} boiler = '
                        f'{r["inventory"]["total"]:.9f} kg CO₂/kg H₂' for r in cases)+
-             '. Thus 10.3171 matches REO ON at workbook precision; REO OFF differs. The supplied workbooks explicitly use '
-             '10.3171 for both, retained here as a common supplemental assumption. H₂ production is rounded from the model’s '
+             '. The workbook capture basis is '+
+             '; '.join(f'{r["case"]}: {r["common"]["ng"]:.9f} kg CO₂/kg H₂' for r in cases)+
+             '; it differs from the current model in both configurations and is retained without substitution. '
+             'The workbook REO OFF avoided-CaCO₃ input also differs from the current model; see the reconciliation table. '
+             'H₂ production is rounded from the model’s '
              '411.737778256 kg/h to the workbook’s 411.74 kg/h. No full-precision model input is substituted.</div>'
              '<p>Direct combustion uses residual fired and boiler natural gas LHV × 3.6 MJ/kWh × the model combustion-only '
              'factor, 0.056 kg CO₂/MJ, divided by H₂ throughput. Upstream natural gas supply emissions remain in the LCA '
@@ -460,14 +465,18 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
     body += policy_table('45V')
     body += ('<p>Estimated CI = post-CCS net GWP + avoided conventional CaCO₃ production credit + avoided conventional REO '
              'production credit + the workbook’s zero other-boundary adjustment. This is a <b>preliminary CI screening estimate</b>, '
-             'not a formally verified 45VH2-GREET carbon intensity. Both estimates fall in the 0.45 to &lt;1.5 kg CO₂e/kg H₂ '
-             'tier, corresponding to 33.4% of the nominal $0.60 base in the workbook.</p>'
+             'not a formally verified 45VH2-GREET carbon intensity. '+
+             '; '.join(f'{r["case"]}: CI {r["policies"]["45V"]["ci"]:.9f} kg CO₂e/kg H₂, '
+                       f'{100*r["policies"]["45V"]["tier"]:g}% of the nominal $0.60 base' for r in cases)+'.</p>'
              '<p>PWA compliance is an independent assumed eligibility condition. The spreadsheet row 52 formula infers PWA '
              'from CI; this report does not adopt that inference. The 45V scenario assumes all relevant statutory eligibility '
              'requirements, including the applicable construction-start deadline, ownership, qualifying production and unrelated-party '
              'verification, are satisfied. See <a href="https://uscode.house.gov/us/usc/119-124/t26/s45V/">26 U.S.C. §45V</a>; '
              'the construction-start deadline is before January 1, 2028.</p>'
-             '<p class="note">The workbook nominal credit convention is retained: $0.2004 × 5 = $1.002/kg H₂. '
+             '<p class="note">The workbook nominal credit convention is retained: '+
+             '; '.join(f'{r["case"]}: ${r["policies"]["45V"]["base_rate"]:g} × '
+                       f'{r["policies"]["45V"]["multiplier"]} = ${r["policies"]["45V"]["annual_rate"]:g}/kg H₂'
+                       for r in cases)+'. '
              'Statutory rounding, inflation adjustments and future credit-rate changes are not applied in this screening calculation; '
              'the workbook rate is not a verified payable tax amount.</p><h3>C · 45Q assumptions</h3>')
     body += policy_table('45Q')
@@ -560,7 +569,8 @@ def integrate_report(report, workbook_v, workbook_q):
                       rendering_script_sha256=digest(__file__), generated_utc=datetime.now(timezone.utc).isoformat(),
                       calculation_scope='Workbook post-processing; saved six-case model data unchanged',
                       validation_passes=len(checks), workbook_precision_preserved=True,
-                      qualifications=['REO OFF model combustion differs from common workbook assumption',
+                      qualifications=['Both REO configurations have model combustion different from the shared workbook capture input',
+                                      'REO OFF workbook avoided-CaCO3 input differs from the current model; workbook precision and results retained',
                                       '45V H68 percentage denominator corrected for report',
                                       'PWA independently assumed; source CI-derived status is not evidence',
                                       'Nominal workbook policy rates retained; statutory rounding/inflation not applied'])

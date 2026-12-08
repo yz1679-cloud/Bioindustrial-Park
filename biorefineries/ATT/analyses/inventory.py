@@ -218,7 +218,7 @@ def get_att_chemical_ledger(sys):
     lime = float(s["lime"].imass["CaOH2"])
     lime_equiv = float(_ATT["downstream"]["lime_equiv"])
     items = [
-        ("NaOH makeup (fresh solid)", float(s["fresh_naoh_solid"].imass["NaOH"]), "consumption"),
+        ("NaOH makeup (effective NaOH in fresh solution)", float(s["fresh_naoh_solid"].imass["NaOH"]), "consumption"),
         ("NaOH in recycle liquor to U2 (after makeup)", float(recycle.imass["NaOH"]), "internal recycle"),
         ("NaOH entering U2 (gross)", float(to_U2.imass["NaOH"]), "internal"),
         ("Water in recycle liquor", float(recycle.imass["Water"]), "internal recycle"),
@@ -580,7 +580,7 @@ def get_att_sodium_calcium_ledger(sys):
     items = [
         ("NaOH entering U2 (gross requirement, 1 kg/kg dry)", gross),
         ("NaOH from recycle (EC1 concentrate)", gross - makeup),
-        ("NaOH makeup (fresh solid)", makeup),
+        ("NaOH makeup (effective NaOH in fresh solution)", makeup),
         ("Effective NaOH recovery = 1 - makeup / gross", 1.0 - makeup / gross),
         ("U2: NaOH consumed", gross - float(residue.imass["NaOH"])),
         ("U2: Na2CO3 formed", float(residue.imass["Na2CO3"] - to_U2.imass["Na2CO3"])),
@@ -657,6 +657,9 @@ def _documented_enthalpy_residual(unit):
     if unit.ID == "C1":
         return (-unit._aqueous_reference_correction_kJph,
                 "Infinite-dilution aqueous-ion reference for NaOH/Na2CO3 (native Hf replaced)")
+    if unit.ID == "LC1":
+        return (unit._aqueous_makeup_enthalpy_correction_kJph,
+                "Existing aqueous-NaOH reference applied to purchased solution before neutralization")
     if unit.ID == "EC1":
         return (unit._unmodelled_native_salt_phase_kJph,
                 "Native solid/liquid salt reference offset. Aqueous crystallization heat is "

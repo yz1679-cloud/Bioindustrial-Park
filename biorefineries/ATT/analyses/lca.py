@@ -163,11 +163,16 @@ def apply_att_gwp(sys, lime_source=None, overrides=None):
     s = inv._streams(sys)
     for stream in (*sys.feeds, *sys.products):
         stream.characterization_factors.pop(KEY, None)
-    # Purchased materials (pure streams; checked).
+    # NaOH factors are per kg effective NaOH in the purchased solution.
+    # Water-supply factors remain on pure process-water streams.
     for ID, (component, name) in _FEED_FACTORS.items():
         if ID not in s:
             continue
         stream = s[ID]
+        if component == "NaOH":
+            stream.set_CF(KEY, f[name] * float(stream.imass["NaOH"]) / float(stream.F_mass)
+                          if stream.F_mass else f[name] * 0.5)
+            continue
         if abs(float(stream.imass[component]) - float(stream.F_mass)) > 1e-9 * max(1.0, stream.F_mass):
             raise ValueError(f"{ID} is not pure {component}; per-kg stream factor invalid")
         value = f[name] / float(_LCA["water_density_kg_per_m3"]) if name == "water_supply" else f[name]
@@ -267,7 +272,7 @@ def get_att_gwp_contributions(sys, applied):
     limes = [s[ID] for ID in ("lime", "scrubber_lime") if ID in s]
     waters = [s[ID] for ID in ("dissolution_water", "scrubber_makeup_water", "f2_wash_water",
                                                       "f1_wash_water") if ID in s]
-    add("NaOH makeup", sum(n.F_mass for n in naoh) * hours, "kg", f["NaOH"], "kg CO2e/kg",
+    add("NaOH makeup", sum(n.imass["NaOH"] for n in naoh) * hours, "kg NaOH", f["NaOH"], "kg CO2e/kg NaOH",
         sum(n.get_impact(KEY) for n in naoh) * hours, _EF["NaOH"]["source"])
     add("Ca(OH)2", sum(l.imass["CaOH2"] for l in limes) * hours, "kg", f[applied["lime_source"]], "kg CO2e/kg",
         sum(l.get_impact(KEY) for l in limes) * hours,

@@ -260,7 +260,7 @@ def _comparison(small, ref):
         cooling = -sum(h.duty for h in sys.heat_utilities if h.duty < 0) / dry
         out = {
             "H2 product [kg/kg dry]": float(s["h2_product"].imass["H2"]) / dry,
-            "NaOH makeup [kg/kg dry]": float(s["fresh_naoh_solid"].F_mass) / dry,
+            "NaOH makeup [kg/kg dry]": float(s["fresh_naoh_solid"].imass["NaOH"]) / dry,
             "NaOH into U2 [kg/kg dry]": float(u["U2"].ins[0].imass["NaOH"]) / dry,
             "Ca(OH)2 [kg/kg dry]": float(s["lime"].F_mass) / dry,
             "CaCO3 generated [kg/kg dry]": float(u["C1"].outs[0].imass["CaCO3"]) / dry,

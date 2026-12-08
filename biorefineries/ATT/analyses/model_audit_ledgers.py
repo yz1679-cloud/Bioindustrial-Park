@@ -172,7 +172,7 @@ def _tea_consumption(book, data, refs):
         external=base['external']
         quantity=lambda ids,component='TOTAL': sum(float(x['kg_per_h']) for x in external if x['stream'] in ids and x['component']==component)
         ledger=[r for r in data['ree_tea']['ledger'] if _case(r['scenario'],r['ree_enabled'])==name]
-        items=[('NaOH makeup',quantity(['fresh_naoh_solid']),prices['NaOH'],'kg NaOH'),
+        items=[('NaOH makeup',quantity(['fresh_naoh_solid'],'NaOH'),prices['NaOH'],'kg effective NaOH'),
             ('Ca(OH)2',quantity(['lime','scrubber_lime'],'CaOH2'),prices['CaOH2'],'kg contained Ca(OH)2; waste-lime baseline price override'),
             ('Process water',quantity(['dissolution_water','scrubber_makeup_water']),prices['process_water'],'kg water'),
             ('Process water (F1 washing)',quantity(['f1_wash_water']),prices['process_water'],'kg water'),
@@ -182,7 +182,7 @@ def _tea_consumption(book, data, refs):
             items.extend([('HCl (31 %)',quantity(['fresh_hcl']),prices['HCl_31'],'kg purchased HCl solution; tea._apply_prices uses total stream'),
                 ('Oxalic acid',quantity(['fresh_oxalic_acid']),prices['oxalic_acid'],'kg purchased acid stream'),
                 ('Process water (REE leach)',quantity(['leach_water']),prices['process_water'],'kg water'),
-                ('NaOH (REE leach)',quantity(['leachate_naoh']),prices['NaOH'],'kg NaOH stream'),
+                ('NaOH (REE leach)',quantity(['leachate_naoh'],'NaOH'),prices['NaOH'],'kg effective NaOH'),
                 ('REE product sales',base['products']['reo_component_kgph'],-prices['REO'],'kg contained REO, never total product')])
         for cake in base['caco3_cakes']:
             items.extend([('CaCO3 sales: '+cake['stream'],cake['sold_caco3_kgph'],-float(cfg['caco3_sales']['price_usd_per_metric_ton'])/1000,'kg saleable contained CaCO3'),

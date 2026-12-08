@@ -23,19 +23,20 @@ class TestEC1Flowsheet(unittest.TestCase):
     def test_naoh_loop_closes(self):
         EC1, M1 = self.u.EC1, self.u.M1
         gross = M1._required_gross_naoh_kgph
-        self.assertAlmostEqual(EC1.outs[0].imass["Water"], gross, places=9)  # 50 %: water = NaOH
+        fresh = M1.ins[2]
+        self.assertAlmostEqual(EC1.outs[0].imass["Water"] + fresh.imass["Water"], gross, places=7)
         recycle, fresh = M1.ins[1], M1.ins[2]
         self.assertIs(recycle, self.u.XL1.outs[0])          # the salt crystallizer XL1 follows EC1
         self.assertIs(self.u.XL1.ins[0], EC1.outs[0])
         naoh_total = recycle.imass["NaOH"] + fresh.imass["NaOH"]
-        x = naoh_total / (naoh_total + recycle.imass["Water"])
+        x = naoh_total / (naoh_total + recycle.imass["Water"] + fresh.imass["Water"])
         self.assertAlmostEqual(x, 0.5, delta=0.005)          # XL1 removes a little liquor with the salt cake
         self.assertAlmostEqual(naoh_total, gross, places=6)
         self.assertAlmostEqual(M1.outs[0].imass["NaOH"], gross, places=6)
         M1, U2 = self.u.M1, self.u.U2
         recycle, fresh = M1.ins[1], M1.ins[2]
         self.assertGreater(fresh.imass["NaOH"], 0.0)
-        self.assertEqual(float(fresh.F_mass), float(fresh.imass["NaOH"]))  # pure NaOH, no water
+        self.assertAlmostEqual(float(fresh.F_mass), 2.0 * float(fresh.imass["NaOH"]), places=9)
         self.assertAlmostEqual(recycle.imass["NaOH"] + fresh.imass["NaOH"], M1._required_gross_naoh_kgph, places=6)
         self.assertAlmostEqual(U2.ins[0].imass["NaOH"], M1._required_gross_naoh_kgph, places=6)
 

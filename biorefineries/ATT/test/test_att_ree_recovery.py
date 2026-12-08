@@ -78,6 +78,7 @@ class TestREERecovery(unittest.TestCase):
                 auxiliaries = sum(aux.installed_cost for aux in unit.auxiliary_units)
                 self.assertAlmostEqual(unit.installed_cost - unit.installed_costs["Tank"], auxiliaries, places=5)
                 process_duty = sum(s.Hnet for s in unit.outs) - sum(s.Hnet for s in unit.ins)
+                process_duty -= getattr(unit, "_aqueous_makeup_enthalpy_correction_kJph", 0.0)
                 self.assertAlmostEqual(sum(h.unit_duty for h in unit.heat_utilities), process_duty, places=5)
 
 
