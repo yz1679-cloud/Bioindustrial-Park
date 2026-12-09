@@ -81,7 +81,8 @@ lca:
       source: "Zib et al. 2021, J. Clean. Prod. 321, 128815 (https://doi.org/10.1016/j.jclepro.2021.128815); value as provided (paywalled, not rechecked)"
       boundary: operational energy of US drinking-water supply
     wastewater_treatment:
-      value: 0.38
+      # Previous ATT operational energy factor: 0.38 kg CO2e/m3.
+      value: 0.257
       unit: kg CO2e/m3
       source: "Zib et al. 2021 (as above); value as provided"
       boundary: operational energy of US wastewater treatment (process CH4/N2O not included)
