@@ -7,7 +7,7 @@
 lca:
   impact_key: GWP100
   impact_units: kg*CO2e
-  method: "IPCC GWP100 as embodied in the source factors (no re-characterization)"
+  method: "GREET energy GHG totals as supplied; GREET chemicals characterized with CH4 GWP100 29.8 and N2O GWP100 273; other factors retain their source methods."
   functional_unit: "1 kg H2 in the compressed product gas at the plant gate (20 bar, no PSA; the gas also holds CH4 and CO, not credited); H2 yield of the active U2 closure (att.yaml; baseline s x measured)"
   secondary_unit: "1 kg dry Sargassum processed"
   boundary: "Cradle-to-plant-gate. Sargassum is waste biomass with zero production burden; its collection and transport are not included."
@@ -15,15 +15,31 @@ lca:
   energy_basis: LHV
   water_density_kg_per_m3: 1000.0   # wastewater volume = mass / 1000 kg/m3
 
+  greet_reference:
+    source: "U.S. Department of Energy, 45VH2-GREET Model (December 2025); Argonne National Laboratory, GREET1 2025 background database."
+    source_file: GREET1_dependency/GREET1_2025.xlsm
+    url: https://www.energy.gov/cmei/greet
+    package_url: https://www.energy.gov/sites/default/files/2025-12/45vh2-greet_revised-december-2025.zip
+    workbook_sha256: e28944561ebd387acbfed1cab3787277125836f3f29baa5e58905bfc4a2e4789
+    precision: "Calculated directly from the workbook's full-precision cached source cells; rounded summary-table factors are not calculation inputs."
+    energy_conversion: "g CO2(e)/MMBtu / 1055056 = kg CO2(e)/MJ LHV; multiply by 3.6 for kg CO2e/kWh."
+    chemical_conversion: "EF_pure = (CO2 + 29.8 * CH4 + 273 * N2O) / 907184.74, with source gases in g/US short ton; EF_solution = EF_pure * solute mass fraction."
+    chemical_basis_assumption: "GREET chemical production inventories are assumed to be per US short ton of pure chemical; one US short ton = 907.18474 kg. NaOH and HCl solution factors use mass fractions 0.50 and 0.31. No additional water-supply burden for water carried in purchased solutions."
+    qualification: "GREET-derived background emission factors for ATT research LCA and supplemental CCS/45V/45Q screening; not officially certified 45V pathway-specific emission factors or evidence of incentive eligibility."
+
   emission_factors:
     NaOH:
-      value: 1.12
+      # Previous ATT value: 1.12 per kg contained NaOH; 0.56 per kg 50 wt% solution.
+      value: 1.9019496068371018
       range: [0.63, 2.16]
       unit: kg CO2e/kg NaOH (100 %)
-      source: "City of Winnipeg, South End Plant Process Selection Report, Appendix 7, Emission factors, PDF p. 3: 'Sodium hydroxide, 50% in H2O, production mix, NaOH', factor 1.12. ATT retains the factor per kg effective NaOH in the supplied 50 wt% aqueous product."
-      url: https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2012/682-2012/682-2012_appendix_h-wstp_south_end_plant_process_selection_report/appendix%207.pdf
+      source: "greet_reference; Chemicals!AV253:AV255 (CH4, N2O, CO2)."
+      url: https://www.energy.gov/cmei/greet
+      source_g_per_short_ton: {CH4: 3575.5279611033584, N2O: 36.4357457879995, CO2: 1608921.9677306144}
+      solution_mass_fraction: 0.50
+      solution_value_kgCO2e_per_kg: 0.9509748034185509
       boundary: cradle-to-gate
-      note: "Applied to the NaOH component mass of purchased 50 wt% aqueous solution, not total solution mass; stream CF is 0.56 kg CO2e/kg solution. The effective-NaOH denominator is retained as specified for ATT; the cited appendix does not resolve the underlying dataset reference flow, database/version, geography, UUID, allocation or LCIA method. No separate water-supply burden is added for water carried in purchased reagent solution."
+      note: "Runtime value remains per kg contained NaOH, matching apply_att_gwp and the contribution ledger. Multiplying by the actual NaOH stream mass fraction gives 0.9509748034185509 kg CO2e/kg purchased 50 wt% solution; do not apply the 0.50 multiplier twice. Pure-chemical and US-short-ton assumptions are in greet_reference."
     CaOH2_limestone:
       value: 0.91
       range: [0.59, 1.00]
@@ -32,24 +48,33 @@ lca:
       boundary: cradle-to-gate (limestone calcination and hydration)
       note: "No public cradle-to-gate value was found (2026-11-04 search): the National Lime Association has no published EPD or inventory newer than 2001 and the ecoinvent hydrated-lime value is not public. The value is the collaborators' as provided, unverified. It applies only to a purchased lime; the waste lime of S1 and S2 is burden-free."
     natural_gas_combustion:
-      value: 0.056
+      # Previous ATT value: 0.056 (IPCC default proxy).
+      value: 0.05499240476191481
       unit: kg CO2/MJ fuel (LHV)
-      source: "ATT collaborators (IPCC 2006 default 56.1 t CO2/TJ on a net calorific value basis)"
+      source: "greet_reference; EF!B16."
+      source_value_gCO2_per_MMBtu: 58020.066598486796
+      conversion: "58020.066598486796 / 1055056"
       boundary: onsite combustion, CO2 only
     natural_gas_upstream:
-      value: 0.0098
+      # Previous ATT value: 0.0098; earlier proxies were 0.0066 and 0.0199.
+      value: 0.009944760032890403
       range: [0.0084, 0.0199]
       unit: kg CO2e/MJ fuel
-      source: "User decision 2026-11-04: Argonne GREET-based U.S. average natural gas supply chain 10.3 kg CO2e/MMBtu (LHV) = 9.8 g CO2e/MJ (https://www.anl.gov/argonne-scientific-publications/pub/198751; the study's GWP basis was not rechecked)."
+      source: "greet_reference; NG!B133."
+      source_value_gCO2e_per_MMBtu: 10492.278741261216
+      conversion: "10492.278741261216 / 1055056"
       boundary: extraction, processing and transmission
-      note: "Previous values: 0.0066 (GREET as used in biorefineries/HP/process_settings.py, 0.33 kg CO2e per kg CH4 = 6.6 g/MJ; biorefineries/lactic uses 0.40 kg/kg = 8.0 g/MJ) and 0.0199 (DOE/NETL-2019/2039, high end; NETL 2020 supply-chain update 14.1 (10.0-19.2) g CO2e/MJ; LHV/HHV basis not confirmed). Range: NETL 8.4 g CO2e/MJ with AR6 GWPs to the NETL-2019 value."
+      note: "Supply only; added once to the combustion-only factor for fuel burdens. Existing sensitivity range retained. CCS captures combustion CO2 only; upstream supply remains in the LCA."
     electricity:
-      value: 0.449
+      # Previous ATT value: 0.449 (GREET 2022 US mix proxy).
+      value: 0.39684302319351905
       range: [0.30, 0.90]
       unit: kg CO2e/kWh
-      source: "GREET 2022 US mix, as used in biorefineries/HP/process_settings.py (SaBRe/BioSTEAM project)"
+      source: "greet_reference; BECCS!D277, US grid mix."
+      source_value_gCO2e_per_MMBtu: 116303.22574401705
+      conversion: "116303.22574401705 * 3.6 / 1055056"
       boundary: grid consumption mix
-      note: "Location-dependent; range indicative (gas- to oil-dominated grids) until the plant location is fixed. Cross-check (2026-11-04): EPA eGRID2022 U.S. total output rate 827.5 lb CO2e/MWh = 0.375 kg CO2e/kWh (generation, https://www.epa.gov/system/files/documents/2024-01/egrid2022_summary_tables.pdf); whether 0.449 also counts upstream emissions was not rechecked."
+      note: "Existing indicative geographic sensitivity range retained. Used consistently for process electricity, cooling-tower/pump electricity and S2/S3 WHR auxiliary electricity."
     water_supply:
       value: 0.46
       unit: kg CO2e/m3
@@ -61,16 +86,15 @@ lca:
       source: "Zib et al. 2021 (as above); value as provided"
       boundary: operational energy of US wastewater treatment (process CH4/N2O not included)
     H2SO4:
-      value: 0.127
+      # Previous ATT value: 0.127 = rounded 0.120 / 0.945 (Spolana EPD proxy); earlier proxy 0.04447.
+      value: 0.04832489337324911
       unit: kg CO2e/kg H2SO4 (100 %)
-      source: "OWWA/WEAO, Water/Wastewater Utility GHG Emissions Inventory Tool User Guide V04 (August 1, 2024), Table 13, printed p. 12 / PDF p. 15; sulfuric acid row cites Spolana EPD 2023 (2021), Europe."
-      url: https://owwa.ca/app/uploads/2025/08/GHG-Inventory-Tool-User-Guide_V04.pdf#page=15
-      source_value: 0.120
-      source_unit: kg CO2e/kg 94.5 wt% sulfuric acid product
-      source_H2SO4_mass_fraction: 0.945
-      conversion: "0.120 / 0.945 = 0.126984126984... kg CO2e/kg pure H2SO4; rounded implemented factor 0.127."
+      source: "greet_reference; Ag_Inputs!BT121:BT123 (CH4, N2O, CO2)."
+      url: https://www.energy.gov/cmei/greet
+      source_g_per_short_ton: {CH4: 60.14858049556469, N2O: 1.0065647477833641, CO2: 41772.38595542603}
+      concentration_multiplier: 1.0
       boundary: cradle-to-gate
-      note: "Replaces the previous GREET/lactic proxy 0.04447. Applied to _h2so4_kgph, the stoichiometric pure-H2SO4 (100% equivalent) demand, not total solution mass. Neutralization is off-flowsheet: no physical sulfuric-acid solution concentration or dilution-water feed is modeled. The 94.5 wt% concentration is source-product metadata only."
+      note: "Applied to _h2so4_kgph, the stoichiometric pure-H2SO4 demand. Off-flowsheet neutralization has no modeled dilution-water feed; no concentration adjustment is required. Pure-chemical and US-short-ton assumptions are in greet_reference."
     inert_landfill:
       # NOT COUNTED (user decision 2026-10-17): landfill of the solid residues is excluded from the GWP, so the
       # factor is 0. The earlier screening proxy was 0.02205 kg CO2e/kg waste (EPA WARM, below).
@@ -81,10 +105,16 @@ lca:
       note: "Screening proxy for mineral waste only; char degradation in the ash/char cake not covered."
 
     HCl_31:
-      value: 0.021731
+      # Previous ATT value: 0.021731 = 0.0701 * 0.31 (Borregaard EPD proxy).
+      value: 0.572618528278011
       unit: kg CO2e/kg 31 wt% HCl solution
-      source: "Borregaard EPD NEPD-3015-1686-EN, 2019 Sarpsborg Norway, A1-A3 GWP 70.1 kg CO2e/1000 kg dry HCl (https://www.epd-global.com/getfile.php/13162794-1741629295/EPDer/Kjemikalier/NEPD-3015-1686_Hydrochloric-acid.pdf); 0.0701 x 0.31 = 0.021731. Excludes A4 customer transport. Declared 34-36% product converted by HCl content; incremental dilution ignored. EPD expired 2026-08-10; use provisional geographic/process proxy. GWP method not specified in EPD."
-      boundary: "A1-A3 cradle-to-gate; proxy conversion to 31% solution"
+      source: "greet_reference; Chemicals!BH253:BH255 (CH4, N2O, CO2)."
+      url: https://www.energy.gov/cmei/greet
+      source_g_per_short_ton: {CH4: 3658.2423589687696, N2O: 35.387794838154925, CO2: 1557035.7377605275}
+      solution_mass_fraction: 0.31
+      conversion: "(1557035.7377605275 + 29.8 * 3658.2423589687696 + 273 * 35.387794838154925) / 907184.74 * 0.31"
+      boundary: cradle-to-gate
+      note: "Applied to purchased 31 wt% solution equivalent (contained HCl / 0.31); the concentration multiplier is used once. Pure-chemical and US-short-ton assumptions are in greet_reference."
     oxalic_acid:
       value: 0.527
       unit: kg CO2e/kg modeled anhydrous oxalic acid
@@ -92,6 +122,9 @@ lca:
       boundary: "reported cradle-to-gate including production inputs; acid product chemical form not specified"
 
   natural_gas:
+    # Previous combined supply + combustion factor: 0.0658 kg CO2e/MJ LHV.
+    combined_factor_kgCO2e_per_MJ_fuel: 0.06493716479480521
+    combined_factor_basis: "Derived as natural_gas_upstream + natural_gas_combustion; documentation only. Runtime utility factors sum the two components once."
     burner_efficiency: 0.90       # U2 direct firing (att.yaml energy_sources)
     boiler_efficiency: 0.80       # LP steam (att.yaml inventory.lca)
     note: "Fuel (LHV) = delivered heat / efficiency, applied once to the BioSTEAM heat-utility duty (which already includes the 5 % process heat loss)."
@@ -173,13 +206,14 @@ lca:
     avoided_gcc_production_emissions:
       enabled: true
       product_streams: [caco3_cake, scrubber_cake]
-      emission_factor: 0.0125
+      # Previous ATT value: 0.0125 = 12.5 / 1000 (Lafarge GCC EPD proxy).
+      emission_factor: 0.00939924741915591
       unit: kg CO2e/kg pure CaCO3
-      declared_gwp_total: 12.5
-      declared_mass_kg: 1000.0
-      boundary: A1-A3 cradle-to-gate
-      source: "Lafarge Granulats (2026), Ground Calcium Carbonate EPD, EPD-IES-0031144:001, GWP-total"
-      url: https://www.environdec.com/library/epd31144
+      source_g_per_short_ton: {CH4: 9.88639805597154, N2O: 0.06014951896432854, CO2: 8215.818345397412}
+      boundary: cradle-to-gate
+      source: "greet_reference; Chemicals!AH253:AH255 (CH4, N2O, CO2), GREET limestone production as proxy for avoided ground calcium carbonate production."
+      url: https://www.energy.gov/cmei/greet
+      conversion: "(8215.818345397412 + 29.8 * 9.88639805597154 + 273 * 0.06014951896432854) / 907184.74"
       limitation: "Equivalent substitution of conventional GCC is assumed; product-quality equivalence is not established. Both final cakes' contained CaCO3 is used, including carried-in waste-lime carbonate; water and other impurities receive no displacement. Existing storage excludes waste-lime carbonate and is unchanged."
     avoided_sargassum_decomposition_emissions:
       enabled: false  # potential additional scenario; never part of main CI
@@ -232,7 +266,7 @@ lca:
     scrubber_makeup_water: "emission_factors.water_supply (Zib et al. 2021)."
     leach_water: "OPEN GAP: no factor (counts as 0); zero flow in the baseline because condensate is used."
     leachate_naoh: "50 wt% aqueous NaOH supplied to LC1; emission_factors.NaOH applied to contained NaOH mass."
-    fresh_hcl: "Provisional EPD-derived 31% solution factor, emission_factors.HCl_31; former baseline 0 via factor override."
+    fresh_hcl: "GREET-derived 31 wt% solution factor, emission_factors.HCl_31; applied on contained HCl / 0.31."
     fresh_oxalic_acid: "Provisional industrial LCA proxy, emission_factors.oxalic_acid; product hydrate basis unverified; former baseline 0 via factor override."
     h2_product: "Functional unit (1 kg H2); the product gas also holds CH4, CO and CO2, which are not credited."
     caco3_cake: "No substitution credit (coproduct.CaCO3_treatment: none); stored-carbon credit and landfill factor 0 (carbon_storage, inert_landfill)."
@@ -254,14 +288,17 @@ lca:
     att_residue_untracked: "OPEN GAP: no factor, counted as 0 (user decision 2026-11-04, kept as a documented gap). The lumped residual carbon of U2 has no sink in the model; if burned or degraded it would emit biogenic CO2 or CH4 (data-gap table)."
 
   utility_factors:
+    # Previous derived CFs: direct firing 0.07311111111111111 kg CO2e/MJ heat;
+    # LP steam 0.08225 kg CO2e/MJ heat; cooling water 0.00011322150974062018 kg CO2e/kg.
+    # Recomputed at runtime from the revised GREET factors with unchanged efficiencies and electricity use.
     natural_gas: "emission_factors.natural_gas_combustion + natural_gas_upstream per MJ of fuel (duty / burner efficiency 0.90)."
     low_pressure_steam: "Boiler natural gas = heat / natural_gas.boiler_efficiency (0.80, assumption) x the natural gas factors."
     cooling_water: "Cooling-tower and pump electricity (Humbird et al. 2011 correlation, att.yaml inventory.lca) x emission_factors.electricity."
-    electricity: "emission_factors.electricity (GREET 2022 U.S. mix as used in the HP project; cross-check in its note)."
+    electricity: "emission_factors.electricity (GREET1 2025 US mix; greet_reference and BECCS!D277)."
 
   sensitivity_factors: [NaOH, natural_gas_upstream, electricity]
 
-  # Historical indicative magnitudes (not used in results); active provisional reagent factors are in emission_factors above.
+  # Historical indicative magnitudes (not used in results); active reagent factors are in emission_factors above.
   indicative_gwp100:
     CH4_non_fossil: {value: 27.0, source: "IPCC AR6 WG1 Table 7.15"}
     # Historical REE reagent gap estimates, superseded by provisional factors in emission_factors. Values found by a 2026-11-04 search

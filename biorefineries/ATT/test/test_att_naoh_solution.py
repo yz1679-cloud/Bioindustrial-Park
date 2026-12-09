@@ -69,7 +69,9 @@ class NaohSolutionScenarioAccountingTests(unittest.TestCase):
             solution=[s[ID] for ID in ('fresh_naoh_solid','leachate_naoh') if ID in s]
             for st in solution:
                 self.assertAlmostEqual(st.cost,.405*st.imass['NaOH'],places=8)
-                self.assertAlmostEqual(st.get_impact(lca.KEY),1.12*st.imass['NaOH'],places=8)
+                # GREET1 2025 chemical inventory replaces the former 1.12
+                # per-kg-solute proxy. Independently check purchased solution mass.
+                self.assertAlmostEqual(st.get_impact(lca.KEY),.9509748034185509*st.F_mass,places=8)
             contributions=lca.get_att_gwp_contributions(system,applied)
             ledger=next(r for r in contributions if r['item']=='NaOH makeup')
             dry=inventory._dry_feed_kgph(system)

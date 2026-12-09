@@ -573,7 +573,10 @@ att:
     heat_loss_fraction: 0.05
   energy_sources:
     natural_gas:
-      emission_factor_kgCO2e_per_MJ_fuel: 0.056
+      # Previous factor: 0.056 kg CO2/MJ LHV. Combustion CO2 only;
+      # GREET1_2025.xlsm EF!B16 / 1055056 (see lca.yaml greet_reference).
+      # Supply emissions are added separately by the LCA, never here.
+      emission_factor_kgCO2e_per_MJ_fuel: 0.05499240476191481
       burner_efficiency: 0.9
     engine_waste_heat:
       emission_factor_kgCO2e_per_MJ_heat: 0.0

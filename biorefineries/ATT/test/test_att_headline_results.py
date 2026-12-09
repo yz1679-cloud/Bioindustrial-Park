@@ -34,9 +34,10 @@ class TestHeadlineResults(unittest.TestCase):
         close(self, self.industrial["used_average_kW"], 12536.38, 5e-3, "recovered heat")
 
     def test_s3_net_gwp(self):
-        # Includes upstream emissions from fresh NaOH supplied to LC1.
-        # Corrected equilibrium recovery removes the fictitious wet-gas condensation heat.
-        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 7.22293769, 0.08, "S3 GWP")
+        # GREET1 2025 background factors, including purchased NaOH/HCl,
+        # replace the former factors; process and WHR quantities are unchanged.
+        # Process GWP before GCC/REO displacement: results/greet_factors/after.json.
+        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 8.30764049, 0.08, "S3 GWP")
 
     def test_treatment_cost_per_tonne_wet_presscake(self):
         expected = {"S1": 32.609, "S2": 36.439, "S3": 25.869}
