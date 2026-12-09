@@ -1,6 +1,6 @@
 """Workbook-backed S3 CCS supplement, with mutually exclusive 45V/45Q cases.
 
-Only saved report data are read; this module never imports the process model.
+Current report data supply the baseline; CCS accounting lives in system.py.
 Run with both source workbooks and --report to replace the supplement in place.
 """
 import argparse
@@ -21,7 +21,7 @@ from openpyxl import load_workbook
 
 SECTION_ID = 's3-ccs'
 TAB = ('<button id="tab-S3-ccs" role="tab" aria-controls="panel-S3-ccs" '
-       'aria-selected="false" tabindex="-1" data-tab="S3-ccs">S3 + CCS</button>')
+       'aria-selected="false" tabindex="-1" data-tab="S3-ccs">S3 + CCS + 45V/45Q</button>')
 PAYLOAD = r'const ATT_DATA = (.*?);\s*const \$='
 BEGIN, END = '<!-- ATT_CCS_BEGIN -->', '<!-- ATT_CCS_END -->'
 COMMON_ROWS = dict(ng=5, efficiency=9, capture_cost=10, transport_cost=11,
@@ -41,50 +41,10 @@ def save_csv(path, rows):
         writer.writerows(rows)
 
 
-def pvaf(rate, years):
-    return (1-(1+rate)**(-years))/rate if rate else float(years)
-
-
 def calculate_case(baseline, common, policies):
-    """One physical CCS ledger shared by both independent credit scenarios."""
-    c, b = common, baseline
-    captured = c['ng']*c['efficiency']
-    capture_increment = captured*c['capture_cost']/1000
-    transport_increment = captured*c['transport_cost']/1000
-    storage_increment = captured*c['storage_cost']/1000
-    added_cost = capture_increment+transport_increment+storage_increment
-    capture_emissions = captured*c['capture_ef']
-    transport_storage_emissions = captured*c['transport_storage_ef']
-    added_emissions = capture_emissions+transport_storage_emissions
-    avoided = captured-added_emissions
-    msp, gwp = b['msp']+added_cost, b['gwp']-avoided
-    ci = gwp+b['gcc']+b['reo']+b['ci_adjustment']
-    tier = 1. if ci<.45 else .334 if ci<1.5 else .25 if ci<2.5 else .2 if ci<=4 else 0.
-    results = {}
-    for policy, inputs in policies.items():
-        p = dict(inputs)
-        p['multiplier'] = 5 if p['pwa'] else 1
-        if policy == '45V':
-            p.update(ci=ci, tier=tier, base_rate=.6*tier)
-            p['annual_rate'] = p['base_rate']*p['multiplier']
-        else:
-            annual_stored = captured*c['h2_kgph']*c['hours']/1000
-            p.update(annual_stored_t=annual_stored, threshold_met=annual_stored>=p['threshold'])
-            p['rate'] = p['base_rate']*p['multiplier'] if p['threshold_met'] and p['other_eligibility'] else 0.
-            p['annual_rate'] = captured*p['rate']/1000
-        p['annual_total'] = p['annual_rate']*c['h2_kgph']*c['hours']
-        p['credit_pvaf'] = pvaf(c['discount_rate'], min(c['lifetime'], p['duration']))
-        p['lifetime_pvaf'] = pvaf(c['discount_rate'], c['lifetime'])
-        p['factor'] = p['credit_pvaf']/p['lifetime_pvaf']
-        p['levelized'] = p['annual_rate']*p['factor']
-        p.update(msp=msp-p['levelized'], gwp=gwp)
-        results[policy] = p
-    return dict(case=b['case'], baseline=b, common=c, captured=captured,
-                residual=c['ng']-captured, transported=captured, stored=captured,
-                capture_increment=capture_increment, transport_increment=transport_increment,
-                storage_increment=storage_increment, added_cost=added_cost,
-                capture_emissions=capture_emissions, transport_storage_emissions=transport_storage_emissions,
-                added_emissions=added_emissions, avoided=avoided, msp=msp, gwp=gwp, policies=results)
+    """Use the ATT model's shared supplemental calculation."""
+    from biorefineries.ATT.system import calculate_att_ccs_case
+    return calculate_att_ccs_case(baseline, common, policies)
 
 
 def waterfall_rows(case, policy, metric):
@@ -95,9 +55,9 @@ def waterfall_rows(case, policy, metric):
                   ('Capture', r['capture_increment'], 'increment'),
                   ('Pipeline transport', r['transport_increment'], 'increment'),
                   ('Geological storage', r['storage_increment'], 'increment'),
-                  ('S3 + CCS', r['msp'], 'total'),
+                  ('S4 (S3 + CCS)', r['msp'], 'total'),
                   ('Levelized '+policy+' credit', -p['levelized'], 'increment'),
-                  ('Final S3 + CCS + '+policy, p['msp'], 'total')]
+                  ('Final S4 + '+policy, p['msp'], 'total')]
         unit = 'USD/kg H2'
     else:
         stages = [('S3 baseline', r['baseline']['gwp'], 'total'),
@@ -121,8 +81,8 @@ def waterfall_rows(case, policy, metric):
 def collect(workbook_v, workbook_q, model):
     """Audit source formulas/caches and reconcile against the saved model inventory.
 
-    Workbook precision is the calculation basis. Model inventory differences are
-    disclosed separately, never substituted into that basis.
+    Reproduce workbook targets independently, then apply their assumptions to
+    full-precision model baselines and combustion inventories for the report.
     """
     books, cells, sources = {}, [], []
     for policy, path in [('45V', workbook_v), ('45Q', workbook_q)]:
@@ -139,10 +99,13 @@ def collect(workbook_v, workbook_q, model):
                             raise ValueError(f'{path.name}: recalculate missing Excel cache at {s.title}!{cell.coordinate}')
                         cells.append(dict(policy=policy, workbook=path.name, sheet=s.title,
                                           cell=cell.coordinate, formula_or_input=cell.value, cached_value=cached))
-        for row in values['source'].iter_rows(min_row=2, values_only=True):
+        for source_row, row in enumerate(values['source'].iter_rows(min_row=2, values_only=True), 2):
             if row[0] is not None:
-                sources.append(dict(policy=policy, parameter=row[0], value=row[1], literature_range=row[2] or '',
-                                    unit=row[3] or '', reference=row[4] or '', url=row[5] or ''))
+                calc_row = {2:9,3:10,4:11,5:12,6:13,7:14,8:15,9:16}.get(source_row)
+                active = books[policy]['S3+CCS'][f'B{calc_row}'] if calc_row else row[1]
+                sources.append(dict(policy=policy, parameter=row[0], value=row[1], active_value=active,
+                                    status='OUTDATED SOURCE IGNORED' if active!=row[1] else 'CURRENT',
+                                    literature_range=row[2] or '', unit=row[3] or '', reference=row[4] or '', url=row[5] or ''))
         formulas.close()
         values.close()
 
@@ -167,9 +130,8 @@ def collect(workbook_v, workbook_q, model):
         b = dict(case=name, **{k:v[row] for k, row in BASE_ROWS.items()}, ci_adjustment=v[49])
         # PWA and other eligibility are independently assumed, as requested.
         policies = {'45V': dict(duration=v[59], pwa=True),
-                    '45Q': dict(duration=q[59], pwa=True, base_rate=q[53], threshold=q[50], other_eligibility=True)}
+                    '45Q': dict(duration=q[59], pwa=q[52]=='Yes', base_rate=q[53], threshold=q[50], other_eligibility=q[69]=='Yes')}
         r = calculate_case(b, common, policies)
-        cases.append(r)
         expected = {13: common['capture_cost']+common['transport_cost']+common['storage_cost'],
                     16: common['capture_ef']+common['transport_storage_ef'], 18:r['captured'],
                     19:r['residual'], 20:r['transported'], 21:r['stored'],
@@ -208,10 +170,16 @@ def collect(workbook_v, workbook_q, model):
                 for prefix, number in zip(columns, numbers):
                     if number is not None:
                         check(name, f'{policy}:summary!{prefix}{row}', books[policy]['summary'][f'{prefix}{row}'], number)
-        # Source worksheet factors must agree with the calculation worksheets.
+        # Calculation sheets take precedence over outdated literature registers.
         for policy in books:
             for source_row, calc_row in {2:9,3:10,4:11,5:12,6:13,7:14,8:15,9:16}.items():
-                check(name, f'{policy}:source!B{source_row}', books[policy]['source'][f'B{source_row}'], v[calc_row])
+                source_value = books[policy]['source'][f'B{source_row}']
+                if source_value == v[calc_row]:
+                    check(name, f'{policy}:source!B{source_row}', source_value, v[calc_row])
+                else:
+                    checks.append(dict(case=name, check=f'{policy}:source!B{source_row}',
+                                       actual=source_value, expected=v[calc_row],
+                                       difference=source_value-v[calc_row], status='OUTDATED SOURCE IGNORED'))
         annual = next(x for x in model['ree_tea']['cases'] if x['scenario']=='S3' and x['ree_enabled']==enabled)
         carbon = next(x for x in model['tables']['main_ci'] if x['scenario']=='S3' and x['ree_enabled']==enabled and x['basis']=='per_kg_h2')
         process = next(x for x in model['tables']['six_case_performance'] if x['scenario']=='S3' and str(x['ree_enabled'])==str(enabled))
@@ -240,10 +208,19 @@ def collect(workbook_v, workbook_q, model):
         financial = {x['parameter']:x['value'] for x in model['tables']['dcf_financial_assumptions']}
         check(name, 'ATT discount rate', common['discount_rate'], financial['IRR'])
         check(name, 'ATT lifetime', common['lifetime'], financial['duration'][1]-financial['duration'][0])
-        r['inventory'] = dict(fired=fired, boiler=boiler, total=model_ng)
-    # All reported common inputs, including the rounded production assumption, are shared.
-    for key, value in cases[0]['common'].items():
-        check('Both REO cases', 'Common CCS basis '+key, value, cases[1]['common'][key])
+        workbook_result = r
+        model_baseline = dict(b, **{k: references[k] for k in BASE_ROWS})
+        model_common = dict(common, **{k: references[k] for k in ('ng', 'h2_kgph', 'hours')})
+        model_common.update(discount_rate=financial['IRR'],
+                            lifetime=financial['duration'][1]-financial['duration'][0])
+        r = calculate_case(model_baseline, model_common, policies)
+        r['inventory'] = dict(fired=fired, boiler=boiler, total=model_ng, combustion_ef=ef)
+        r['workbook'] = workbook_result
+        cases.append(r)
+    # Technology assumptions are shared; residual fuel and production are case-specific.
+    for key in COMMON_ROWS.keys() - {'ng'}:
+        check('Both REO cases', 'Common CCS basis '+key,
+              cases[0]['common'][key], cases[1]['common'][key])
     return cases, cells, sources, checks, baselines
 
 
@@ -251,24 +228,24 @@ def supporting_tables(cases):
     comparison, common, credits, discounted, cashflows, waterfalls = [], [], [], [], [], []
     for r in cases:
         b, c = r['baseline'], r['common']
-        scenarios = [('S3',b['msp'],b['gwp']), ('S3 + CCS',r['msp'],r['gwp'])]
-        scenarios += [('S3 + CCS + '+key,p['msp'],p['gwp']) for key,p in r['policies'].items()]
+        scenarios = [('S3',b['msp'],b['gwp']), ('S4 (S3 + CCS)',r['msp'],r['gwp'])]
+        scenarios += [('S4 + '+key,p['msp'],p['gwp']) for key,p in r['policies'].items()]
         for scenario, msp, gwp in scenarios:
             comparison.append(dict(case=r['case'], scenario=scenario, MSP_USD_per_kg_H2=msp,
                                    MSP_change_percent=100*(msp/b['msp']-1), GWP_kgCO2e_per_kg_H2=gwp,
                                    GWP_change_percent=100*(gwp/b['gwp']-1)))
         specs = [
-            ('Direct NG combustion CO₂ intensity',c['ng'],'kg CO₂/kg H₂','Supplied workbook capture basis; differences from current model disclosed below'),
+            ('Direct NG combustion CO₂ intensity',c['ng'],'kg CO₂/kg H₂','Current S3 residual fired + boiler fuel; combustion-only model factor'),
             ('CO₂ capture efficiency',c['efficiency'],'fraction','Kazemifar (2022), p. 202'),
             ('Capture cost including compression',c['capture_cost'],'USD/t CO₂','Kazemifar (2022), Table 3; rounded from 79.6'),
             ('Pipeline transportation cost',c['transport_cost'],'USD/t CO₂','Kazemifar (2022), Table 12; representative value'),
             ('Geological storage cost',c['storage_cost'],'USD/t CO₂','Kazemifar (2022), Table 11; representative value'),
             ('Total CCS cost',c['capture_cost']+c['transport_cost']+c['storage_cost'],'USD/t CO₂','Calculated'),
-            ('Capture emission factor',c['capture_ef'],'kg CO₂e/kg CO₂ captured','Oliveira & Schure (2020), Table 18; MEA assessment (2017)'),
+            ('Capture emission factor',c['capture_ef'],'kg CO₂e/kg CO₂ captured','Updated workbook calculation sheet; supersedes outdated source-sheet factor'),
             ('Transportation and storage emission factor',c['transport_storage_ef'],'kg CO₂e/kg CO₂ stored','DOE NETL (2024), Appendix C.4'),
             ('Combined CCS emission factor',c['capture_ef']+c['transport_storage_ef'],'kg CO₂e/kg CO₂ captured','Calculated'),
             ('Annual operating hours',c['hours'],'h/year','ATT model assumption'),
-            ('H₂ production rate',c['h2_kgph'],'kg/h','Workbook rounded assumption; see model reconciliation'),
+            ('H₂ production rate',c['h2_kgph'],'kg/h','Current S3 model at full precision'),
             ('Plant lifetime',c['lifetime'],'years','ATT TEA'),
             ('Discount rate',c['discount_rate'],'fraction','ATT TEA'),
             ('Gross CO₂ captured',r['captured'],'kg CO₂/kg H₂','Calculated'),
@@ -316,7 +293,18 @@ def supporting_tables(cases):
                                       discounted_H2_kg=production*factor, discounted_credit_USD=credit*factor))
             for metric in ('msp','gwp'):
                 waterfalls.extend(waterfall_rows(r, key, metric))
-    return dict(overall_comparison=comparison, common_assumptions=common,
+    reconciliation = []
+    for r in cases:
+        w = r['workbook']
+        values = [('S4', 'msp', r['msp'], w['msp']), ('S4', 'gwp', r['gwp'], w['gwp'])]
+        for policy in ('45V', '45Q'):
+            for metric in ('msp', 'gwp', 'levelized'):
+                values.append(('S4 + '+policy, metric, r['policies'][policy][metric], w['policies'][policy][metric]))
+        values.append(('S4 + 45V', 'estimated_ci', r['policies']['45V']['ci'], w['policies']['45V']['ci']))
+        for scenario, metric, actual, target in values:
+            reconciliation.append(dict(case=r['case'], scenario=scenario, metric=metric,
+                                       model_value=actual, workbook_value=target, difference=actual-target))
+    return dict(overall_comparison=comparison, result_comparison=reconciliation, common_assumptions=common,
                 assumptions_45v=[x for x in credits if x['policy']=='45V'],
                 assumptions_45q=[x for x in credits if x['policy']=='45Q'],
                 discounted_credits=discounted, credit_cashflows=cashflows, waterfall_components=waterfalls)
@@ -353,7 +341,7 @@ def plot_figures(out, cases, tables):
             ax.bar_label(bars,fmt='%.3f',padding=3,fontsize=8)
         ax.set_xticks(range(2),[r['case'] for r in cases])
         ax.set_ylabel(unit)
-        ax.set_ylim(0,max(x[field] for x in comparison)*1.25)
+        ax.set_ylim(min(0,min(x[field] for x in comparison)*1.25),max(x[field] for x in comparison)*1.25)
         ax.legend(frameon=False,loc='upper center',ncol=2,fontsize=9)
         save(fig,'comparison_'+metric,'Hydrogen MSP comparison' if metric=='msp' else
              'Net GWP100 comparison · without beach-decomposition credit', comparison, metric=metric)
@@ -407,10 +395,10 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
     columns = [('case','REO recovery'),('scenario','Configuration'),('MSP_USD_per_kg_H2','MSP (USD/kg H₂)'),
                ('MSP_change_percent','MSP change vs S3 (%)'),('GWP_kgCO2e_per_kg_H2','Net GWP100 (kg CO₂e/kg H₂)'),
                ('GWP_change_percent','GWP change vs S3 (%)')]
-    body = ('<section id="s3-ccs" class="report-intro"><h2>S3 + CCS</h2>'
-            '<p>Supplemental spreadsheet post-processing of S3 with industrial flue-gas capture and secure geological storage. '
+    body = ('<section id="s3-ccs" class="report-intro"><h2>S3 + CCS + 45V/45Q</h2>'
+            '<p>Supplemental model calculation of S3 with industrial flue-gas capture and secure geological storage. '
             'The BioSTEAM process, configuration, baseline TEA and baseline LCA are unchanged. Both REO configurations use the '
-            'same workbook CCS basis. S4 in the workbooks means S3 + CCS.</p></section>'
+            'same workbook CCS technology assumptions with case-specific, full-precision model baselines and residual fuel. S4 means S3 + CCS.</p></section>'
             '<nav class="jump-links" aria-label="S3 + CCS contents">'
             '<a href="#ccs-overall">Overall results</a><a href="#ccs-method">Assumptions and methodology</a>'
             '<a href="#ccs-45v">45V analysis</a><a href="#ccs-45q">45Q analysis</a></nav>'
@@ -429,21 +417,24 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
              'percentage is audited but corrected in these tables and CSVs.</p></section>'
              '<section class="report-section" id="ccs-method"><h2>2 · Assumptions and calculation methodology</h2>'
              '<h3>A · Common CCS assumptions</h3>')
-    body += html_table([x for x in tables['common_assumptions'] if x['case']=='REO ON'],[
-        ('parameter','Parameter'),('value','Value'),('unit','Unit'),('source','Source / basis')])
-    body += ('<div class="callout"><b>Model reconciliation:</b> The finalized residual fuel inventories give '+
+    common_rows = tables['common_assumptions']
+    body += html_table([dict(parameter=a['parameter'], unit=a['unit'], source=a['source'],
+                             on=a['value'], off=b['value'])
+                           for a,b in zip([x for x in common_rows if x['case']=='REO ON'],
+                                          [x for x in common_rows if x['case']=='REO OFF'])],
+        [('parameter','Parameter'),('on','REO ON'),('off','REO OFF'),('unit','Unit'),('source','Source / basis')])
+    body += ('<div class="callout"><b>Model-derived capture basis:</b> '+
              '; '.join(f'{r["case"]}: {r["inventory"]["fired"]:.9f} fired + {r["inventory"]["boiler"]:.9f} boiler = '
                        f'{r["inventory"]["total"]:.9f} kg CO₂/kg H₂' for r in cases)+
-             '. The workbook capture basis is '+
-             '; '.join(f'{r["case"]}: {r["common"]["ng"]:.9f} kg CO₂/kg H₂' for r in cases)+
-             '; it differs from the current model in both configurations and is retained without substitution. '
-             'The workbook REO OFF avoided-CaCO₃ input also differs from the current model; see the reconciliation table. '
-             'H₂ production is rounded from the model’s '
-             '411.737778256 kg/h to the workbook’s 411.74 kg/h. No full-precision model input is substituted.</div>'
-             '<p>Direct combustion uses residual fired and boiler natural gas LHV × 3.6 MJ/kWh × the model combustion-only '
-             'factor, 0.056 kg CO₂/MJ, divided by H₂ throughput. Upstream natural gas supply emissions remain in the LCA '
-             'inventory and are excluded from capture. Subtracting an avoided heat credit containing upstream supply emissions '
-             'from a direct combustion inventory is not used.</p>'
+             '. These current model values replace the workbook input of '+
+             '; '.join(f'{r["case"]}: {r["workbook"]["common"]["ng"]:.9f}' for r in cases)+
+             ' kg CO₂/kg H₂. S3 MSP, GWP, coproduct credits and H₂ production also use current model values. '
+             'Workbook reproduction and model differences are recorded separately below.</div>'
+             '<p>Direct combustion uses residual fired and boiler natural gas LHV × 3.6 MJ/kWh × the current '
+             'combustion-only factor ('+
+             '; '.join(f'{r["case"]}: {r["inventory"]["combustion_ef"]:.12f} kg CO₂/MJ' for r in cases)+
+             '), divided by H₂ throughput. Upstream natural gas supply emissions remain in the LCA inventory '
+             'and are excluded from capture.</p>'
              '<p>All captured CO₂ is transported and securely geologically stored with no transport or storage mass losses. '
              'Only natural gas combustion flue-gas CO₂ enters the supplemental capture quantity and 45Q credit. Existing ATT '
              'carbonate mineralization is excluded from both. EOR, ENGR and DAC pathways are excluded.</p>'
@@ -453,9 +444,9 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
              'Net GHG avoided = gross CO₂ captured − incremental CCS emissions<br>'
              'S3 + CCS MSP = S3 MSP + incremental CCS cost<br>'
              'S3 + CCS GWP = S3 GWP − net GHG avoided</div>'
-             '<p class="note">The capture factor is the workbook’s selected MEA environmental-assessment value, not a '
+             '<p class="note">The capture factor is the updated workbook calculation-sheet value, not a '
              'site-specific ATT capture simulation. The capture and T&amp;S factors retain the boundaries documented in the '
-             'source worksheets. No additional factor or simulated CCS capital, tax or energy integration is introduced.</p>'
+             'calculation worksheets. Outdated 0.35 capture and 0.3657 combined factors in the source sheets are ignored. No additional factor or simulated CCS capital, tax or energy integration is introduced.</p>'
              '<h3>B · 45V assumptions</h3>')
     def policy_table(key):
         rows = tables['assumptions_'+key.lower()]
@@ -499,10 +490,13 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
              'rates, year-end cash flows and full credit realization. It is not a full re-solution of BioSTEAM’s after-tax DCF '
              'model. Startup, inflation, monetization costs, tax-capacity constraints and CCS energy/capital integration require '
              'separate assessment.</p><details><summary>Workbook literature register and source boundaries</summary>')
-    body += html_table(sources,[('policy','Workbook'),('parameter','Parameter'),('value','Baseline'),('literature_range','Range'),
+    body += html_table(sources,[('policy','Workbook'),('parameter','Parameter'),('value','Source sheet value'),('active_value','Active calculation value'),('status','Status'),('literature_range','Source sheet range'),
         ('unit','Unit'),('reference','Reference / boundary'),('url','Reference URL')])+'</details>'
     body += '<details><summary>Full model inventory reconciliation</summary>'+html_table(baselines,[('case','REO'),
         ('parameter','Parameter'),('workbook_value','Workbook'),('model_value','Model'),('difference','Difference'),('status','Status')])+'</details></section>'
+    body += '<details><summary>Updated model results versus workbook verification targets</summary>'+html_table(
+        tables['result_comparison'], [('case','REO'),('scenario','Scenario'),('metric','Metric'),
+        ('model_value','Updated model'),('workbook_value','Workbook target'),('difference','Model minus workbook')])+'</details>'
     for i, policy in enumerate(('45V','45Q'),3):
         body += f'<section class="report-section" id="ccs-{policy.lower()}"><h2>{i} · Detailed S3 + CCS + {policy} analysis</h2>'
         if policy=='45V':
@@ -515,12 +509,15 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
                 f'${r["policies"][policy]["levelized"]:.9f}/kg H₂ after discounting over '
                 f'{r["common"]["lifetime"]} years' for r in cases)+'. PWA compliance is independently assumed.</p>'
         else:
-            q = cases[0]['policies'][policy]
-            body += (f'<p>Both configurations capture and store {q["annual_stored_t"]:,.6f} t CO₂/year versus the '
-                     f'{q["threshold"]:,.0f} t/year quantity threshold. At the assumed ${q["rate"]:g}/t rate, '
-                     f'the annual credit is ${q["annual_rate"]:.9f}/kg H₂ or ${q["annual_total"]:,.2f}/year. '
-                     f'The 12-year credit becomes ${q["levelized"]:.9f}/kg H₂ after discounting over 20 years. '
-                     'Full eligibility remains assumed independently of the quantity test.</p>')
+            body += '<p>'+ '; '.join(
+                f'{r["case"]}: {r["policies"][policy]["annual_stored_t"]:,.6f} t CO₂/year stored versus '
+                f'{r["policies"][policy]["threshold"]:,.0f} t/year threshold; '
+                f'${r["policies"][policy]["rate"]:g}/t gives '
+                f'${r["policies"][policy]["annual_rate"]:.9f}/kg H₂ annually '
+                f'(${r["policies"][policy]["annual_total"]:,.2f}/year), and '
+                f'${r["policies"][policy]["levelized"]:.9f}/kg H₂ levelized over '
+                f'{r["common"]["lifetime"]} years for a {r["policies"][policy]["duration"]}-year credit'
+                for r in cases)+'. Full eligibility is independently assumed.</p>'
         body += ('<p class="note">The MSP waterfall includes CCS costs once and subtracts only this scenario’s levelized '
                  'credit. The GWP waterfall uses the same physical emissions ledger in both policy scenarios; the tax credit '
                  'adds no GWP reduction. Blue bars are totals, orange bars are added burdens, and green bars are reductions. '
@@ -562,15 +559,18 @@ def integrate_report(report, workbook_v, workbook_q):
     for workbook in (workbook_v,workbook_q):
         if workbook != out/workbook.name:
             shutil.copyfile(workbook,out/workbook.name)
+    (out/'calculation_results.json').write_text(json.dumps(cases,indent=2)+'\n',encoding='utf-8')
     assets = plot_figures(out,cases,tables)
     provenance = dict(workbooks=[dict(name=p.name,path=str(p),sha256=digest(p)) for p in (workbook_v,workbook_q)],
                       model_commit=model['provenance']['commit'], model_generated_utc=model['provenance']['generated_utc'],
                       model_payload_sha256=hashlib.sha256(payload[1].encode()).hexdigest(),
                       rendering_script_sha256=digest(__file__), generated_utc=datetime.now(timezone.utc).isoformat(),
-                      calculation_scope='Workbook post-processing; saved six-case model data unchanged',
-                      validation_passes=len(checks), workbook_precision_preserved=True,
+                      calculation_scope='Current S3 model baselines and combustion-only residual fuel; workbook technology and policy assumptions',
+                      validation_passes=sum(x['status']=='PASS' for x in checks),
+                      ignored_outdated_sources=[x for x in checks if x['status']=='OUTDATED SOURCE IGNORED'],
+                      workbook_targets_reproduced=True, model_precision_preserved=True,
                       qualifications=['Both REO configurations have model combustion different from the shared workbook capture input',
-                                      'REO OFF workbook avoided-CaCO3 input differs from the current model; workbook precision and results retained',
+                                      'Model S3 MSP, GWP, coproduct credits, production and combustion replace workbook baseline inputs',
                                       '45V H68 percentage denominator corrected for report',
                                       'PWA independently assumed; source CI-derived status is not evidence',
                                       'Nominal workbook policy rates retained; statutory rounding/inflation not applied'])
@@ -597,6 +597,11 @@ def integrate_report(report, workbook_v, workbook_q):
     report.write_text(html,encoding='utf-8')
     provenance.update(updated_report_sha256=digest(report), baseline_payload_unchanged=True)
     (out/'provenance.json').write_text(json.dumps(provenance,indent=2)+'\n',encoding='utf-8')
+    # Superseded ad hoc audits contained results from earlier factor/workbook sets.
+    # Current validation.csv, baseline_comparison.csv and result_comparison.csv
+    # replace those ledgers on every run.
+    for name in ('greet_calculation_checks.json', 'model_reconciliation.json'):
+        (out/name).unlink(missing_ok=True)
     # Remove obsolete, exclusively generated assets only after successful migration.
     legacy = report.parent/'s3_ccs_45v'
     if legacy.is_dir():

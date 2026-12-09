@@ -1,35 +1,36 @@
 """Supplemental workbook results and independent carbon/cash-flow accounting.
 
-The correction changes only reporting: combustion-only capture replaces the
-previous mixed-boundary subtraction. These pins come from the supplied revised
+The updated capture emission factor is 0.2428, replacing 0.35.
+These pins come from the supplied revised
 45V/45Q workbooks. Model-dependent MSP/GWP retain the project 8% tolerance;
 workbook reproduction is checked separately by the generator at full precision.
 """
 import unittest
 
 from biorefineries.ATT.analyses import s3_ccs
+from biorefineries.ATT.system import calculate_att_ccs_case
 
 
 def cases():
     common = dict(ng=10.3171, efficiency=.9, capture_cost=80.,
-                  transport_cost=1.5, storage_cost=15., capture_ef=.35,
+                  transport_cost=1.5, storage_cost=15., capture_ef=.2428,
                   transport_storage_ef=.0157, h2_kgph=411.74, hours=7920.,
                   lifetime=20, discount_rate=.1)
     policies = {'45V': dict(duration=10, pwa=True),
                 '45Q': dict(duration=12, pwa=True, base_rate=17.,
                             threshold=12500., other_eligibility=True)}
-    return [s3_ccs.calculate_case(dict(case=name, msp=msp, gwp=gwp,
+    return [calculate_att_ccs_case(dict(case=name, msp=msp, gwp=gwp,
                 gcc=gcc, reo=reo, ci_adjustment=0.), common, policies)
             for name, msp, gwp, gcc, reo in (
-                ('REO ON', 1.413676, 6.885139, .204698, .1331),
-                ('REO OFF', 1.448130, 6.766243, .204711, 0.))]
+                ('REO ON', 1.450060, 8.018795, .150270131707337, .1331),
+                ('REO OFF', 1.484045, 7.722188, .150270131707337, 0.))]
 
 
 class TestSupplementalCCS(unittest.TestCase):
     def test_revised_workbook_reported_results(self):
         for case, expected_msp, expected_gwp in zip(cases(),
-                [(1.586534111, 1.678046252), (1.620988111, 1.712500252)],
-                [.995416123, .876520123]):
+                [(1.622918111, 1.714430252), (1.656903111, 1.748415252)],
+                [1.133678315, .837071315]):
             for policy, expected in zip(('45V', '45Q'), expected_msp):
                 self.assertAlmostEqual(case['policies'][policy]['msp']/expected, 1., delta=.08)
                 self.assertAlmostEqual(case['policies'][policy]['gwp']/expected_gwp, 1., delta=.08)

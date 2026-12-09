@@ -34,7 +34,7 @@ from biorefineries.ATT.units._att import (
     _SARGASSUM_DRY_IDS,
 )
 
-__all__ = ("create_att_system", "get_att_feed_dry_composition", "get_att_press_retention", "get_att_reference_dry_feed_kgph")
+__all__ = ("calculate_att_ccs_case", "create_att_system", "get_att_feed_dry_composition", "get_att_press_retention", "get_att_reference_dry_feed_kgph")
 
 _ATT_DATA = load_assumptions("att.yaml")["att"]
 _FEEDSTOCK_DATA = load_assumptions("feedstock.yaml")
@@ -1241,3 +1241,54 @@ def create_att_system(
     )
 
     return sys
+
+
+def _ccs_pvaf(rate, years):
+    return (1-(1+rate)**(-years))/rate if rate else float(years)
+
+
+def calculate_att_ccs_case(baseline, common, policies):
+    """Apply workbook CCS and separate incentives to a current S3 baseline.
+
+    ``common.ng`` is combustion-only CO2 per kg H2 from residual model fuel.
+    Costs and emissions are incremental screening burdens; credits are
+    discounted over operating life, with no stacking or process reconfiguration.
+    """
+    c, b = common, baseline
+    captured = c['ng']*c['efficiency']
+    capture_increment = captured*c['capture_cost']/1000
+    transport_increment = captured*c['transport_cost']/1000
+    storage_increment = captured*c['storage_cost']/1000
+    added_cost = capture_increment+transport_increment+storage_increment
+    capture_emissions = captured*c['capture_ef']
+    transport_storage_emissions = captured*c['transport_storage_ef']
+    added_emissions = capture_emissions+transport_storage_emissions
+    avoided = captured-added_emissions
+    msp, gwp = b['msp']+added_cost, b['gwp']-avoided
+    ci = gwp+b['gcc']+b['reo']+b['ci_adjustment']
+    tier = 1. if ci<.45 else .334 if ci<1.5 else .25 if ci<2.5 else .2 if ci<=4 else 0.
+    results = {}
+    for policy, inputs in policies.items():
+        p = dict(inputs)
+        p['multiplier'] = 5 if p['pwa'] else 1
+        if policy == '45V':
+            p.update(ci=ci, tier=tier, base_rate=.6*tier)
+            p['annual_rate'] = p['base_rate']*p['multiplier']
+        else:
+            annual_stored = captured*c['h2_kgph']*c['hours']/1000
+            p.update(annual_stored_t=annual_stored, threshold_met=annual_stored>=p['threshold'])
+            p['rate'] = p['base_rate']*p['multiplier'] if p['threshold_met'] and p['other_eligibility'] else 0.
+            p['annual_rate'] = captured*p['rate']/1000
+        p['annual_total'] = p['annual_rate']*c['h2_kgph']*c['hours']
+        p['credit_pvaf'] = _ccs_pvaf(c['discount_rate'], min(c['lifetime'], p['duration']))
+        p['lifetime_pvaf'] = _ccs_pvaf(c['discount_rate'], c['lifetime'])
+        p['factor'] = p['credit_pvaf']/p['lifetime_pvaf']
+        p['levelized'] = p['annual_rate']*p['factor']
+        p.update(msp=msp-p['levelized'], gwp=gwp)
+        results[policy] = p
+    return dict(case=b['case'], baseline=b, common=c, captured=captured,
+                residual=c['ng']-captured, transported=captured, stored=captured,
+                capture_increment=capture_increment, transport_increment=transport_increment,
+                storage_increment=storage_increment, added_cost=added_cost,
+                capture_emissions=capture_emissions, transport_storage_emissions=transport_storage_emissions,
+                added_emissions=added_emissions, avoided=avoided, msp=msp, gwp=gwp, policies=results)

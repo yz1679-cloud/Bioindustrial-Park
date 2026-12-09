@@ -99,12 +99,17 @@ class TestAvoidedEmissionAccounting(unittest.TestCase):
         cls.system = scenarios.create(scenarios.ATT_S1)
         lca.apply_att_gwp(cls.system, overrides=scenarios.lca_overrides())
 
-    def test_mixed_cake_component_and_epd_reference(self):
+    def test_mixed_cake_component_and_greet_reference(self):
         stream = bst.Stream(None, CaCO3=1000., Water=200., Ash=50., units='kg/hr')
-        self.assertAlmostEqual(avoided.gcc_production_emissions([stream]), 12.5, places=7)
+        # GREET limestone inventory replaces the former 12.5 kg/t GCC EPD pin.
+        # Independently characterize the source gases (g per US short ton),
+        # then convert to kg CO2e for the 1,000 kg of contained CaCO3.
+        expected = (8215.818345397412 + 29.8*9.88639805597154
+                    + 273*.06014951896432854) / 907.18474
+        self.assertAlmostEqual(avoided.gcc_production_emissions([stream]), expected, places=7)
         # Adding impurities changes total mass but cannot create displacement.
         stream.imass['Water'] = 800.
-        self.assertAlmostEqual(avoided.gcc_production_emissions([stream]), 12.5, places=7)
+        self.assertAlmostEqual(avoided.gcc_production_emissions([stream]), expected, places=7)
 
     def test_credit_ledger_and_model_invariance(self):
         sys = self.system
