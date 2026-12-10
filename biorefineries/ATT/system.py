@@ -25,6 +25,8 @@ from biorefineries.ATT.units._att import (
     ATTMolecularSieve,
     ATTPSA,
     ATTScrubber,
+    ATTGasSolidSeparator,
+    ATTCaptureSolidsCooler,
     ATTResidueSplit,
     ATTSaltCrystallizer,
     ATTReeLeach,
@@ -123,9 +125,9 @@ def create_att_system(
         Overrides of other att.yaml downstream.ree_recovery keys (e.g. a seaweed soaked in a concentrated REE solution:
         ``analyses.ree_sensitivity.concentrated_soak_params``). Unknown keys raise.
     co2_scrubber : bool or None
-        Scrub the CO2 out of the cooled gas (after U3C, before U3D) with a Ca(OH)2 slurry (SCRUB) and dewater the
-        CaCO3 slurry in the filter F3 (cake at the F2 moisture, filtrate recycled to the scrubber). The scrubber lime
-        is the feed stream ``scrubber_lime`` (priced like ``lime``). None uses att.yaml
+        Capture CO2 directly from U2's hot gas in SCRUB with as-received waste lime.
+        F3 separates the dry solids before U3HX/U3C; SC3 cools the solids for sale.
+        The lime feed is ``scrubber_lime`` (priced like ``lime``). None uses att.yaml
         downstream.co2_scrubber.enabled (ATT Scenario 1: True).
     psa : bool or None
         Purify the compressed gas in a PSA (U3P, 90 % H2 recovery, tail gas burned) or not. None uses
@@ -420,16 +422,35 @@ def create_att_system(
     # specifications have not yet been provided by collaborators.
     # --------------------------------------------------------------
 
-    # U3HX - Cool the hot U2 gas/steam before gas-liquid separation.
-    #
-    # This is the explicit heat exchanger between U2 and U3 requested in
-    # the process diagram. It uses BioSTEAM's native HXutility so the
-    # process-stream enthalpy drop is calculated thermodynamically and can
-    # later be connected to heat integration. No heat-recovery credit is
-    # applied yet.
+    # U3HX cools the captured gas/steam after F3, before U3C separation.
+    # The native HXutility calculates the full enthalpy change, including
+    # condensation, for the existing heat exchanger network.
+    # Hot gas-solid capture precedes all gas heat recovery and condensation.
+    scrub_cfg = _ATT_DOWNSTREAM["co2_scrubber"]
+    co2_scrubber = bool(scrub_cfg["enabled"] if co2_scrubber is None else co2_scrubber)
+    SCRUB = F3 = SC3 = None
+    if co2_scrubber:
+        SCRUB = ATTScrubber(
+            "SCRUB", ins=(U2 - 0, bst.Stream("scrubber_lime")),
+            outs=("capture_gas_solids",), T=float(scrub_cfg["temperature_K"]),
+            co2_capture=float(scrub_cfg["co2_capture"]),
+            lime_excess=float(scrub_cfg["lime_excess"]),
+            tau_h=float(scrub_cfg["solids_tau_h"]),
+            carrier_span_K=float(scrub_cfg["thermal_carrier_span_K"]))
+        F3 = ATTGasSolidSeparator(
+            "F3", ins=SCRUB - 0, outs=("u3_scrubbed_gas", "capture_hot_solids"),
+            Q=0., vessel_type="Vertical", vessel_material="Stainless steel 316",
+            holdup_time=0., surge_time=0.)
+        # Same high-temperature alloy allowance as the existing ATT vessel.
+        from biosteam.units.design_tools.specification_factors import pressure_vessel_material_factors
+        F3.F_M['Vertical pressure vessel'] = pressure_vessel_material_factors[
+            _ATT_DATA['inventory']['equipment_sizing']['U2_vessel']['material']]
+        SC3 = ATTCaptureSolidsCooler("SC3", ins=F3 - 1, outs=("scrubber_cake",),
+                                    T=float(_ATT_FEED_PREP["dryer_temperature_K"]))
+
     U3HX = bst.HXutility(
         "U3HX",
-        ins=U2 - 0,
+        ins=(F3 - 0) if F3 is not None else (U2 - 0),
         outs=("u3_cooled_multiphase",),
         T=float(
             _ATT_U3["condenser_temperature_K"]
@@ -483,27 +504,9 @@ def create_att_system(
         ]
     )
 
-    # SCRUB - optional CO2 scrubber on the cooled gas (Ca(OH)2 slurry, carbonation to CaCO3); its slurry is dewatered in
-    # F3 (defined with the other filters) and the filtrate returns to the scrubber.
-    scrub_cfg = _ATT_DOWNSTREAM["co2_scrubber"]
-    co2_scrubber = bool(scrub_cfg["enabled"] if co2_scrubber is None else co2_scrubber)
-    SCRUB = scrubber_filtrate = None
-    if co2_scrubber:
-        scrubber_filtrate = bst.Stream("scrubber_filtrate", Water=1.0, units="kg/hr")
-        SCRUB = ATTScrubber(
-            "SCRUB",
-            ins=(U3C - 0, bst.Stream("scrubber_lime"), scrubber_filtrate, bst.Stream("scrubber_makeup_water")),
-            outs=("u3_scrubbed_gas", "scrubber_slurry"),
-            T=float(scrub_cfg["temperature_K"]),
-            co2_capture=float(scrub_cfg["co2_capture"]),
-            lime_excess=float(scrub_cfg["lime_excess"]),
-            slurry_solids_wt_frac=float(scrub_cfg["slurry_solids_wt_frac"]),
-            tau_h=float(scrub_cfg["tank_tau_h"]),
-        )
-
     U3D = ATTMolecularSieve(
         "U3D",
-        ins=(SCRUB - 0) if SCRUB is not None else (U3C - 0),
+        ins=U3C - 0,
         outs=(
             "u3_dry_gas",
             "u3_dryer_removed_water",
@@ -659,11 +662,9 @@ def create_att_system(
     f1_ratio = float(f1_cfg["wash_ratio_kg_per_kg_dry_cake"])
     condensate_to_f1_wash = bst.Stream("condensate_to_f1_wash", Water=0.0, units="kg/hr")
 
-    # Clear F3 filtrate that the scrubber does not need (the waste lime paste brings its own water) joins the condensates.
-    scrubber_excess = bst.Stream("scrubber_excess_water", Water=0.0, units="kg/hr")
     W3 = bst.Mixer(
         "W3",
-        ins=(U3C - 1, ec1_condensate, scrubber_excess),
+        ins=(U3C - 1, ec1_condensate),
         outs=("condensate_pool",),
     )
 
@@ -1014,27 +1015,6 @@ def create_att_system(
         ],
     )
 
-    # --------------------------------------------------------------
-    # F3 - dewatering filter of the CO2-scrubber slurry (same filter type and cake moisture as F2): the cake is
-    # the disposed CaCO3 (smaller than the slurry), the filtrate is recycled to the scrubber.
-    # --------------------------------------------------------------
-    F3 = SF = None
-    if SCRUB is not None:
-        F3 = bst.RotaryVacuumFilter(
-            "F3",
-            ins=SCRUB - 1,
-            outs=("scrubber_cake", "scrubber_filtrate_out"),
-            split=make_initial_filter_split(SCRUB.outs[1].chemicals),
-            moisture_content=_ATT_DOWNSTREAM["f2_cake_moisture_wt_frac"],
-        )
-        add_mother_liquor_entrainment_spec(F3, _ATT_DOWNSTREAM["f2_cake_moisture_wt_frac"])
-        SF = bst.Splitter("SF", ins=F3 - 1, outs=(scrubber_filtrate, scrubber_excess), split=1.0)
-
-        @SF.add_specification(run=True)
-        def return_needed_filtrate():
-            total = float(SF.ins[0].F_mass)
-            SF.split = min(1.0, float(SCRUB.filtrate_demand_kgph) / total) if total > 0.0 else 1.0
-
     # Single mixed washing stage, followed by native refiltration.
     # Fresh water dilutes the original cake mother liquor. The refilter
     # retains representative diluted liquor at the configured cake moisture.
@@ -1064,9 +1044,9 @@ def create_att_system(
         F2R, _ATT_DOWNSTREAM["f2_cake_moisture_wt_frac"], solids_recovery=1.0)
 
     # --------------------------------------------------------------
-    # D2 / D3 - drying of the two CaCO3 cakes before sale (att.yaml downstream.caco3_drying): the same ATT drum dryer
+    # D2 - drying of the wet F2 CaCO3 cake before sale (att.yaml downstream.caco3_drying): the same ATT drum dryer
     # as D0, steam heated, drying air sized for the exhaust relative humidity, the dryer settings of feed_preparation.
-    # The cakes keep the IDs caco3_cake and scrubber_cake (the sold streams); the filter outlets become *_wet.
+    # The cake keeps the ID caco3_cake; F3 solids are already dry and cooled in SC3.
     # --------------------------------------------------------------
     dry_cfg = _ATT_DOWNSTREAM["caco3_drying"]
 
@@ -1083,7 +1063,6 @@ def create_att_system(
             max_drum_diameter_m=float(_dryer_cfg["max_drum_diameter_m"]))
 
     D2 = cake_dryer("D2", F2R.outs[0], "caco3_dryer_air", "caco3_cake")
-    D3 = cake_dryer("D3", F3.outs[0], "scrubber_dryer_air", "scrubber_cake") if F3 is not None else None
 
     # The original F2 filtrate and NaOH loop are unchanged. The wash liquor is recycled to the dissolver D1;
     # it is never routed to EC1.
@@ -1184,10 +1163,9 @@ def create_att_system(
         D0,
         M1,
         U2,
+        *([SCRUB, F3, SC3] if SCRUB is not None else []),
         U3HX,
         U3C,
-        *([SCRUB, F3, SF] if SCRUB is not None else []),
-        *([D3] if D3 is not None else []),
         U3D,
         U3K,
         *([U3P, U3V] if psa else []),
@@ -1224,7 +1202,7 @@ def create_att_system(
     sys = bst.System(
         "att_sys",
         path=path,
-        recycle=(naoh_recycle, ec1_condensate, tail_gas_fuel, *([scrubber_filtrate] if SCRUB is not None else []), wash_liquor, condensate_to_wash, condensate_to_f1_wash, *([spent_leachate, condensate_to_leach] if spent_leachate is not None else [])),
+        recycle=(naoh_recycle, ec1_condensate, tail_gas_fuel, wash_liquor, condensate_to_wash, condensate_to_f1_wash, *([spent_leachate, condensate_to_leach] if spent_leachate is not None else [])),
         # The makeup/concentration specification is nonlinear.
         # Aitken acceleration can overshoot to nonphysical intermediate
         # recycle compositions (e.g., too little water at F1), so use the

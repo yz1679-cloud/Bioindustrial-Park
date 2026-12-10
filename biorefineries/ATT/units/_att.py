@@ -29,6 +29,8 @@ __all__ = (
     "ATTMolecularSieve",
     "ATTPSA",
     "ATTScrubber",
+    "ATTGasSolidSeparator",
+    "ATTCaptureSolidsCooler",
 )
 
 _ATT_DATA = load_assumptions("att.yaml")["att"]
@@ -92,7 +94,7 @@ def _att_add_proxy_exchanger(unit, name, efficiency=None):
 
 
 def _att_proxy_exchanger(unit, name, duty_kJph, T_in, T_out=None, *, latent=False, hxn_ok=True,
-                         costed=True, proxy_pressure_Pa=None):
+                         costed=True, proxy_pressure_Pa=None, carrier_ID="Water"):
     """
     Carry a heating or cooling duty of ``unit`` in an auxiliary BioSTEAM
     ``HXutility`` whose process side is a water stream, so that the duty has
@@ -120,6 +122,16 @@ def _att_proxy_exchanger(unit, name, duty_kJph, T_in, T_out=None, *, latent=Fals
         # The separate Hvap correlation is not identical to H(g)-H(l);
         # using it here turns an intended isothermal carrier into sensible heat.
         per_kmol = abs(s_out.H - s_in.H)
+    elif carrier_ID != "Water":
+        # A noncondensing caloric carrier is needed above water's critical
+        # temperature. This is an auxiliary HXN representation, not a feed.
+        # ThermoSTEAM's equilibrium network needs a condensable species.
+        # 1e-6 mol/mol virtual water stays vapor across this temperature
+        # range. It is a numerical carrier component, never process water.
+        composition = {carrier_ID: 1.0, "Water": 1e-6}
+        s_in = bst.Stream(None, **composition, T=T_in, P=101325., phase="g")
+        s_out = bst.Stream(None, **composition, T=T_out, P=101325., phase="g")
+        per_kmol = s_out.H - s_in.H
     else:
         # A sensible-only water carrier must remain liquid throughout its
         # temperature range. Atmospheric liquid water above 100 C silently
@@ -277,65 +289,148 @@ class ATTPSA(bst.Splitter):
         )
 
 
-class ATTScrubber(bst.Unit):
+class ATTScrubber(bst.Unit, PressureVessel):
     """
-    Lime-slurry gas scrubber: the cooled gas (after the condensate separator U3C) bubbles through a Ca(OH)2 slurry,
-    Ca(OH)2 + CO2 -> CaCO3 + H2O (carbonation). Only the CO2 is modeled; the slurry would also take other acid gases
-    (H2S, HCl, SO2), which the model does not carry. ``co2_capture`` of the CO2 is fixed; the lime fed is
-    ``lime_excess`` x the CO2 captured (set here); the slurry water is the recycled filtrate (ins[2]) plus a
-    makeup (ins[3], set here) so that the slurry leaves at ``slurry_solids_wt_frac`` solids. The reaction heat is
-    removed by a costed auxiliary cooler (water proxy) to ``T``. PRELIMINARY costing: a stirred slurry tank with
-    ``tau_h`` residence time; the gas-liquid contactor internals, blower and pressure drop are not costed.
-    ins: [0] cooled gas, [1] lime (waste Ca(OH)2), [2] recycled filtrate, [3] makeup water.
-    outs: [0] scrubbed gas, [1] CaCO3 slurry (to the dewatering filter).
-    """
-    _N_ins = 4
-    _N_outs = 2
+    Isothermal hot gas-solid carbonation bed, retaining the SCRUB ID.
 
-    def _init(self, T=313.15, co2_capture=0.99, lime_excess=1.1, slurry_solids_wt_frac=0.25, tau_h=0.5):
+    The existing net reaction Ca(OH)2 + CO2 -> CaCO3 + H2O and fixed
+    conversion are engineering assumptions at 500 C, not an experimentally
+    validated high-temperature mechanism. No decomposition or kinetics are
+    added. As-received lime water and reaction water leave as vapor with
+    the incoming hot-gas moisture. F3 subsequently separates the dry solids.
+    Heat is the complete Hnet difference, including formation, sensible and
+    phase-change enthalpy once. A near-isothermal H2 caloric carrier makes
+    this duty available to the existing HXN without flashing solid material.
+
+    Costing is a vertical hot-alloy vessel and an auxiliary furnace/cooler.
+    The former 0.5 h contact time is transferred to solids holdup; density,
+    fill and aspect ratio use the existing U2 vessel engineering basis.
+    Bed internals, elevated-temperature stress and pressure drop are unknown.
+    """
+    _N_ins = 2
+    _N_outs = 1
+    _F_BM_default = PressureVessel._F_BM_default
+    _units = dict(PressureVessel._units, **{"Net heat duty": "kJ/hr", "Bed volume": "m3"})
+
+    def _init(self, T=773.15, co2_capture=0.99, lime_excess=1.1, tau_h=0.5,
+              carrier_span_K=1.0):
         self.T = float(T)
         self.co2_capture = float(co2_capture)
         self.lime_excess = float(lime_excess)
-        self.slurry_solids_wt_frac = float(slurry_solids_wt_frac)
-        _att_add_proxy_exchanger(self, "cooler")
-        tank = self.auxiliary("tank", bst.MixTank, ins=bst.Stream(None), tau=float(tau_h))
-        self.register_auxiliary(tank, "tank")
+        self.tau_h = float(tau_h)
+        self.carrier_span_K = float(carrier_span_K)
+        self.vessel_type, self.vessel_material = "Vertical", "Stainless steel 316"
+        self.F_M["Vertical pressure vessel"] = pressure_vessel_material_factors[_EQUIPMENT["U2_vessel"]["material"]]
+        efficiency = 1.0/(1.0+float(_ATT_DOWNSTREAM["heat_loss_fraction"]))
+        self.heating_efficiency = efficiency
+        _att_add_proxy_exchanger(self, "thermal", efficiency=efficiency)
 
     def _run(self):
-        gas, lime, filtrate, makeup = self.ins
-        scrubbed, slurry = self.outs
+        gas, lime = self.ins
+        mixture = self.outs[0]
         n_co2 = float(gas.imol["CO2"])
         captured = self.co2_capture * n_co2
-        unreacted = (self.lime_excess - 1.0) * captured
         _set_lime_stream(lime, self.lime_excess * captured)
-        lime_caco3, lime_inerts = float(lime.imol["CaCO3"]), float(lime.imol["LimeInerts"])
-        lime_water = float(lime.imol["Water"])
-        solids_kg = (captured + lime_caco3) * 100.0869 + unreacted * 74.09268 + float(lime.imass["LimeInerts"])
-        water_target_kmol = solids_kg * (1.0 - self.slurry_solids_wt_frac) / self.slurry_solids_wt_frac / 18.01528
-        makeup.empty()
-        makeup.phase, makeup.T = "l", 298.15
-        # Filtrate water the slurry needs besides the lime water and the reaction water (the system returns only this much
-        # of the F3 filtrate to the scrubber; the rest of it is process water).
-        self.filtrate_demand_kgph = max(water_target_kmol - captured - lime_water, 0.0) * 18.01528
-        makeup.imol["Water"] = max(water_target_kmol - captured - lime_water - float(filtrate.imol["Water"]), 0.0)
-        scrubbed.copy_like(gas)
-        scrubbed.imol["CO2"] = n_co2 - captured
-        scrubbed.T = self.T
-        slurry.empty()
-        slurry.phase = "l"
-        slurry.imol["CaCO3"] = captured + lime_caco3
-        slurry.imol["CaOH2"] = unreacted
-        slurry.imol["LimeInerts"] = lime_inerts
-        slurry.imol["Water"] = float(filtrate.imol["Water"]) + float(makeup.imol["Water"]) + lime_water + captured
-        slurry.T, slurry.P = self.T, gas.P
+        mixture.copy_like(gas)
+        mixture.phases = ("g", "s")
+        mixture.imol["g", "CO2"] = n_co2-captured
+        mixture.imol["g", "Water"] = float(gas.imol["Water"]+lime.imol["Water"])+captured
+        mixture.imol["s", "CaCO3"] = float(lime.imol["CaCO3"])+captured
+        mixture.imol["s", "CaOH2"] = float(lime.imol["CaOH2"])-captured
+        mixture.imol["s", "LimeInerts"] = float(lime.imol["LimeInerts"])
+        mixture.T, mixture.P = self.T, gas.P
 
     def _design(self):
-        slurry = self.outs[1]
-        duty = float(sum(s.Hnet for s in self.outs) - sum(s.Hnet for s in self.ins))     # kJ/h, negative: heat released
-        self.tank.ins[0].copy_like(slurry)
-        self.tank.simulate()
-        if duty < 0.0:
-            _att_proxy_exchanger(self, "cooler", duty, self.T + 20.0, self.T, hxn_ok=True)
+        mixture = self.outs[0]
+        duty = float(mixture.Hnet-sum(s.Hnet for s in self.ins))
+        self.design_results["Net heat duty"] = duty
+        # Informational decomposition only. Utilities charge the net duty
+        # above; none of these terms is added a second time.
+        gas, lime = self.ins
+        hot_gas = gas.copy()
+        hot_gas.T = self.T
+        hot_lime = bst.MultiStream(None, phases=('g', 's'), T=self.T, P=gas.P)
+        for ID in ('CaOH2', 'CaCO3', 'LimeInerts'):
+            hot_lime.imol['s', ID] = lime.imol[ID]
+        hot_lime.imol['g', 'Water'] = lime.imol['Water']
+        hot_lime.T = self.T
+        liquid = bst.Stream(None, Water=float(lime.imol['Water']), T=lime.T, phase='l')
+        boiling_liquid = liquid.copy()
+        boiling_liquid.T = 373.15
+        saturated_vapor = boiling_liquid.copy()
+        saturated_vapor.phase = 'g'
+        hot_vapor = saturated_vapor.copy()
+        hot_vapor.T = self.T
+        parts = {
+            'Lime liquid water sensible heat': boiling_liquid.H-liquid.H,
+            'Lime water vaporization heat': saturated_vapor.H-boiling_liquid.H,
+            'Lime vapor sensible heat': hot_vapor.H-saturated_vapor.H,
+            'Lime dry solids sensible heat': hot_lime.H-lime.H-(hot_vapor.H-liquid.H),
+            'Incoming gas conditioning heat': hot_gas.Hnet-gas.Hnet,
+            'Carbonation heat at bed temperature': mixture.Hnet-hot_lime.Hnet-hot_gas.Hnet,
+        }
+        for name, value in parts.items():
+            self.design_results[name] = float(value)
+            self._units[name] = 'kJ/hr'
+        if abs(duty) > 1e-9:
+            self.hxn_thermal.heat_transfer_efficiency = self.heating_efficiency if duty > 0. else None
+            # Numerical 1 K carrier span, conservatively above the bed for a
+            # sink and below it for a source. It is not a reaction-temperature
+            # range or a separately charged heating/vaporization duty.
+            _att_proxy_exchanger(self, "thermal", duty, self.T,
+                self.T+(self.carrier_span_K if duty > 0. else -self.carrier_span_K),
+                carrier_ID="H2")
+        cfg = _EQUIPMENT["U2_vessel"]
+        solids_mass = float(mixture['s'].F_mass)
+        volume = solids_mass/cfg["density_kg_per_m3"]*self.tau_h/cfg["fill_fraction"]
+        self.design_results["Bed volume"] = volume
+        if volume > 0.:
+            diameter = (4.*volume/(pi*cfg["length_to_diameter"]))**(1./3.)
+            self._design_and_cost_pressure_vessel(mixture.P, diameter,
+                diameter*cfg["length_to_diameter"], pressure_units="Pa", length_units="m")
+
+
+class ATTGasSolidSeparator(bst.Flash):
+    """Ideal hot solids collection with native vertical separator-shell costing.
+
+    Native Flash gas-throughput/disengagement sizing is only a shell proxy;
+    it does not predict particle collection. Complete collection preserves
+    existing solids recovery. No liquid holdup, dewatering or thermal duty.
+    Filter elements, fouling, pressure drop and hot discharge hardware are
+    not designed or costed in this screening estimate.
+    """
+    def _run(self):
+        feed = self.ins[0]
+        gas, solids = self.outs
+        gas.copy_like(feed['g'])
+        solids.copy_like(feed['s'])
+
+
+class ATTCaptureSolidsCooler(bst.Unit):
+    """Dry captured solids cooling, with a gas caloric proxy for the HXN.
+
+    Total sensible enthalpy is exact in the existing property model; H2
+    supplies an approximate temperature/enthalpy profile to avoid an invalid
+    solids VLE flash. U and material use the existing RC1 solids-cooler basis.
+    Solids conveying, abrasion and cooler geometry remain unvalidated.
+    """
+    _N_ins = _N_outs = 1
+
+    def _init(self, T=343.15):
+        self.T = float(T)
+        hx = _att_add_proxy_exchanger(self, "cooler")
+        cfg = _ATT_DATA['heat_recovery']
+        hx.U = float(cfg['RC1_heat_transfer_coefficient_kW_per_m2_per_K'])
+        hx.material = cfg['cooler_material']
+
+    def _run(self):
+        self.outs[0].copy_like(self.ins[0])
+        self.outs[0].T = self.T
+
+    def _design(self):
+        feed, product = self.ins[0], self.outs[0]
+        _att_proxy_exchanger(self, "cooler", product.Hnet-feed.Hnet,
+                             feed.T, product.T, carrier_ID="H2")
 
 
 class ATTResidueSplit(bst.Unit):

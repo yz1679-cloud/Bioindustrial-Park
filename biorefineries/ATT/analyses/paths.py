@@ -32,6 +32,7 @@ Layout (keys of ``output_dir``)::
     avoided_emissions/         avoided_emissions      opt-in expanded-CI report, figures and sensitivity
     treatment_report/          treatment_report       treatment-basis screening tables
     validation/                validation     run summary, tests and QC tally
+    high_temperature_capture/  capture_comparison  frozen UCLA before/after comparison
     tables/                    tables         ATT S1/S2 scenario tables (analyses/s2_marine.py and others)
 """
 import os
@@ -47,6 +48,7 @@ ATT_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_ENV = "ATT_PROJECT_RESULTS_DIR"
 
 SUBDIRS = {
+    "capture_comparison": "high_temperature_capture",
     "baseline_1kg": "baseline_1kg",
     "mass_energy": "full_scale/mass_energy",
     "tea": "full_scale/tea",

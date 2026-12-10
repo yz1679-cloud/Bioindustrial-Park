@@ -52,11 +52,15 @@ S1_METRICS = {
     # aqueous enthalpy reference change heating, evaporation and loop
     # entrainment; cost/GWP remain per kg effective NaOH. Pins refreshed
     # from results/naoh_solution/check_values.json; tolerances unchanged.
-    "MSP_USD_per_kg_H2": 1.77410133,
+    # UCLA hot capture: wet lime enters at 500 C before gas cooling; F3 is
+    # a gas-solid separator, SC3 replaces D3, and dry lime is 92% CaOH2/8%
+    # inerts. Reported pins: results/high_temperature_capture/updated.json.
+    # Cost/inventory changes move MSP, GWP, FCI and AOC; tolerances unchanged.
+    "MSP_USD_per_kg_H2": 1.83227052,
     # GREET1 2025 factors only; unchanged process quantities and TEA.
-    "GWP_kgCO2e_per_kg_H2": 17.08409533,
-    "FCI_MUSD": 15.38986867,
-    "AOC_MUSD_per_yr": 3.79080834,
+    "GWP_kgCO2e_per_kg_H2": 16.91528178,
+    "FCI_MUSD": 15.09494404,
+    "AOC_MUSD_per_yr": 4.01871708,
     "H2_t_per_yr": 3260.96320,
     "fresh_NaOH_t_per_yr": 3909.10783,
     "Ca_OH_2_used_t_per_yr": 47258.16720,
@@ -64,14 +68,14 @@ S1_METRICS = {
     "dry_feed_t_per_day": 120.7001,
 }
 S1_STORED_CARBON_CREDIT = -8.46734421        # kg CO2e per kg H2, in the net GWP
-S1_GWP_WITHOUT_CREDIT = 25.55143953  # GREET1 2025; stored-carbon credit unchanged
+S1_GWP_WITHOUT_CREDIT = 25.38262599  # Hot capture; GREET factors and storage credit unchanged
 
 # ---- S2 (analyses/marine_tea.evaluate_case; the S1 process with the S2 TEA and heat-recovery accounting) -------
 S2_WHR_UTILIZED_KW = 1819.05804704
 # (engine sources, MSP, GWP, FCI [USD]); 7920 h underway
 S2_CASES = {
-    "no WHR": (2.04601048, 17.08409533, 19237335.84),
-    "all WHR": (1.99087819, 15.80274543, 20127110.27),
+    "no WHR": (2.09896892, 16.91528178, 18868680.04),
+    "all WHR": (2.04383663, 15.63393189, 19758454.48),
 }
 
 

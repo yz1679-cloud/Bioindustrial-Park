@@ -317,6 +317,7 @@ def _opex_table(sys, result):
         f"{s['f1_wash_water'].price:.6g} USD/kg fresh wash water")
     if "scrubber_lime" in s:
         add("Ca(OH)2", "materials", s["scrubber_lime"].cost * hours, f"{s['scrubber_lime'].price:.6g} USD/kg (CO2 scrubber)")
+    if "scrubber_makeup_water" in s:
         add("Process water", "materials", s["scrubber_makeup_water"].cost * hours,
             f"{s['scrubber_makeup_water'].price:.6g} USD/kg (CO2 scrubber makeup)")
     if "ree_product" in s:                 # REE recovery (downstream.ree_recovery): reagents and the sale of the roasted product

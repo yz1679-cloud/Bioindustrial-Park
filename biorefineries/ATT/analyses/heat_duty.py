@@ -42,6 +42,8 @@ def get_heat(sys):
         return sum(hu.duty for hu in unit.heat_utilities if hu.duty > 0.0)
 
     unit_heat = {"D0": heating(D0), "U2": heating(U2), "C1": heating(C1), "EC1": heating(EC1), "U3D": heating(U3D)}
+    if "SCRUB" in u:
+        unit_heat["SCRUB"] = heating(u["SCRUB"])
     cake_dryers = [u[ID] for ID in ("D2", "D3") if ID in u]        # CaCO3 cake dryers (downstream.caco3_drying)
     for D in cake_dryers:
         unit_heat[D.ID] = heating(D)
@@ -77,6 +79,7 @@ def get_heat(sys):
         "Causticizing (C1)": (c1_process, c1_process),
         "Water evaporation, NaOH concentrator (EC1)": (ec1_process, ec1_process),
         "Gas-drying regeneration (U3D)": (u3d_heat, 0.0),
+        "High-temperature CO2 capture (SCRUB), net wet-lime/reaction": (unit_heat.get("SCRUB", 0.), 0.),
         "Heat losses": (sum(loss.values()),
                         loss["U2"] * u2_low_share + loss["C1"] + loss["EC1"]),
     }

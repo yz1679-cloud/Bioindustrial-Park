@@ -453,20 +453,19 @@ att:
       cake_liquor_wt_frac: 0.10
       vessel_tau_h: 2.0
 
-    # Hypothetical wash-displacement model; disabled reproduces baseline.
-    # Wash water and dissolved NaOH/Na2CO3 all conserved. Thermal mixing unresolved.
-    # CO2 scrubber (on in ATT Scenario 1, as in SaBRe Scenario 5): the cooled gas bubbles through a Ca(OH)2 slurry
-    # (waste lime), Ca(OH)2 + CO2 -> CaCO3 + H2O, before the gas dryer and compressor; the CaCO3 slurry is dewatered in
-    # the filter F3 (cake at the F2 moisture) and the filtrate is recycled. PRELIMINARY (no vendor data): capture,
-    # excess and slurry loading are engineering assumptions; the cost is a stirred slurry tank (0.5 h) plus the
-    # reaction-heat cooler.
+    # Hot gas-solid carbonation directly after U2, ahead of gas cooling.
+    # As-received wet lime enters SCRUB; its water and reaction water leave
+    # as vapor. F3 collects dry solids; SC3 cools them without cake drying.
+    # Fixed conversion at 500 C and equipment costs remain engineering
+    # approximations; see scenario_docs/HIGH_TEMPERATURE_CO2_CAPTURE.md.
     co2_scrubber:
       enabled: true
-      temperature_K: 313.15
+      temperature_K: 773.15             # UCLA requested hot gas-solid carbonation, directly after U2
       co2_capture: 0.99                 # share of the gas CO2 fixed as CaCO3
       lime_excess: 1.1                  # Ca(OH)2 fed per CO2 captured (the excess leaves with the cake)
-      slurry_solids_wt_frac: 0.25       # solids of the slurry leaving the scrubber
-      tank_tau_h: 0.5                   # slurry residence time (costing)
+      solids_tau_h: 0.5                 # former contact time transferred to solids holdup; unvalidated design proxy
+      thermal_carrier_span_K: 1.0        # numerical near-isothermal HXN carrier span, not a kinetic assumption
+      design_status: "Existing net carbonation conversion retained at 500 C as an engineering assumption; no decomposition or kinetics, not experimentally validated. Vessel density/fill/aspect/alloy reuse U2 basis; F3 native vertical separator shell is a gas-solid cost proxy, with ideal solids collection and no dewatering. Internals, pressure drop, hot discharge hardware and elevated-temperature stress are uncosted."
     # Waste carbide lime of an acetylene plant (CaC2 + 2 H2O -> C2H2 + Ca(OH)2), used for the C1 causticization and the
     # CO2 scrubber. Free and burden-free (scenario lime: waste). It is a filter-pressed paste: the flows below are set so
     # that the Ca(OH)2 of the stream equals the requirement of C1 / the scrubber; the rest is carried along.
@@ -474,10 +473,10 @@ att:
       enabled: true
       dry_basis_wt_frac:            # of the dry lime
         CaOH2: 0.92                 # Ca(OH)2
-        CaCO3: 0.04                 # from carbonation by air CO2 and the carbide's limestone
-        LimeInerts: 0.04            # SiO2, Al2O3, Fe2O3, MgO, sulfate, unreacted carbon (lumped as an inert mineral)
+        CaCO3: 0.0                  # revised UCLA composition: no incoming carbonate
+        LimeInerts: 0.08            # revised UCLA composition: all remaining dry solids inert
       moisture_wt_frac: 0.40        # filter-pressed paste: 30-50 wt % water (EIGA Doc 143/25)
-      source: "Dry composition: dried acetylene-plant sludge 95 % Ca(OH)2, 2 % CaCO3, 1.3 % SiO2 (carbide sludge vacuum-filtration study); reviews 85-95 % Ca(OH)2, CaCO3 1-10 %, silicates and carbon 1-3 %; XRF SiO2 2-3 %, Al2O3 about 1.3 %; the EIGA slurry table reports 16-22 % CaCO3 on dry matter (an upper bound). Water: EIGA Doc 143/25 sect. 4.5-4.6.2 (settled slurry 25-30 % solids; press-filtered paste 30-50 % water). Trace metals (Cu, Mn, Ni, Ba, Cr), chloride, sulfate and ammonium are not modeled."
+      source: "User-supplied UCLA engineering basis: 40 wt% as-received water; dry solids 92 wt% Ca(OH)2 and 8 wt% inert minerals. Existing stoichiometric dosing retained for both lime users. No separate pre-drying. Trace impurities remain unmodelled."
     # Wash of the F1 ash/residue cake (user decision 2026-11-02): one
     # ideal stage, no dryer; the wash liquor joins the carbonate solution that feeds C1 (its Na2CO3 is causticized, its
     # NaOH recovered).
@@ -654,10 +653,10 @@ att:
       liquor_purge: [output, liquid_waste, "Alkaline purge (NaOH/Na2CO3); neutralization and treatment."]
       scrubber_lime: [input, reagent, "Waste-lime feed to the active CO2 scrubber in the current ATT scenarios."]
       scrubber_makeup_water: [input, process_water, "Makeup slurry water of the CO2 scrubber."]
-      u3_scrubbed_gas: [internal, process, "Gas leaving the CO2 scrubber."]
-      scrubber_slurry: [internal, process, "CaCO3 slurry of the CO2 scrubber, to the filter F3."]
-      scrubber_filtrate: [internal, recycle, "F3 filtrate, recycled to the CO2 scrubber."]
-      scrubber_cake: [output, solid_waste, "CaCO3 cake of the CO2 scrubber (F3, at the F2 cake moisture); disposal, carbon stored."]
+      u3_scrubbed_gas: [internal, process, "Hot captured gas leaving F3, to U3HX before condensation."]
+      capture_gas_solids: [internal, process, "Hot gas, steam and carbonation solids from SCRUB to F3."]
+      capture_hot_solids: [internal, process, "Dry F3 solids to SC3 sensible cooler; no wet filtration or cake drying."]
+      scrubber_cake: [output, solid_waste, "Dry carbonate-rich F3 solids cooled in SC3. Existing CaCO3 sales, impurity disposal and carbon-storage methodology retained."]
       excess_condensate: [output, wastewater, "Condensate (EC1 and U3C) in excess of the D1 dissolution-water demand; normally zero."]
       u3_condensate: [internal, recycle, "U3C gas condensate, recycled to D1 (dissolution water)."]
       ec1_condensate: [internal, recycle, "EC1 evaporator condensate, recycled to D1 (dissolution water)."]
