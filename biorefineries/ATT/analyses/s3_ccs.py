@@ -78,11 +78,12 @@ def waterfall_rows(case, policy, metric):
     return rows
 
 
-def collect(workbook_v, workbook_q, model):
+def collect(workbook_v, workbook_q, model, scenario='S3'):
     """Audit source formulas/caches and reconcile against the saved model inventory.
 
     Reproduce workbook targets independently, then apply their assumptions to
     full-precision model baselines and combustion inventories for the report.
+    ``scenario`` selects the model baseline (S3, or S1, S2 or S4 with the same method).
     """
     books, cells, sources = {}, [], []
     for policy, path in [('45V', workbook_v), ('45Q', workbook_q)]:
@@ -180,9 +181,9 @@ def collect(workbook_v, workbook_q, model):
                     checks.append(dict(case=name, check=f'{policy}:source!B{source_row}',
                                        actual=source_value, expected=v[calc_row],
                                        difference=source_value-v[calc_row], status='OUTDATED SOURCE IGNORED'))
-        annual = next(x for x in model['ree_tea']['cases'] if x['scenario']=='S3' and x['ree_enabled']==enabled)
-        carbon = next(x for x in model['tables']['main_ci'] if x['scenario']=='S3' and x['ree_enabled']==enabled and x['basis']=='per_kg_h2')
-        process = next(x for x in model['tables']['six_case_performance'] if x['scenario']=='S3' and str(x['ree_enabled'])==str(enabled))
+        annual = next(x for x in model['ree_tea']['cases'] if x['scenario']==scenario and x['ree_enabled']==enabled)
+        carbon = next(x for x in model['tables']['main_ci'] if x['scenario']==scenario and x['ree_enabled']==enabled and x['basis']=='per_kg_h2')
+        process = next(x for x in model['tables']['six_case_performance'] if x['scenario']==scenario and str(x['ree_enabled'])==str(enabled))
         assumptions = {x['parameter']:x['value'] for x in model['assumptions']}
         ef = assumptions['lca.emission_factors.natural_gas_combustion.value']
         fired = process['fired_NG_LHV_kW']*3.6*ef/annual['h2_kg_per_hour']
@@ -611,12 +612,70 @@ def integrate_report(report, workbook_v, workbook_q):
     return provenance
 
 
+def current_model():
+    """Rebuild the comprehensive-report model payload in memory, without writing files."""
+    from biorefineries.ATT.analyses import comprehensive_report
+    from biorefineries.ATT.analyses.avoided_emissions import reference_rows
+    data = comprehensive_report.collect()
+    tables = comprehensive_report.tables(data)
+    tables['main_ci'] = reference_rows(data, 'main')
+    return comprehensive_report.clean(dict(data, tables=tables))
+
+
+def s4_model():
+    """Build the collect() inputs for S4 from the S4 cement model, in memory.
+
+    Residual fuel is the S4 direct-fired heat and the LP steam left after cement
+    heat recovery, as fuel LHV. The S4 cakes are unsaleable mixed residue, so the
+    main CI has no GCC displacement credit, as in analyses/s4_cement.py.
+    """
+    from biorefineries.ATT.analyses import avoided_emissions, inventory, lca
+    from biorefineries.ATT.analyses.s4_cement import evaluate_cement
+    from biorefineries.ATT.system import create_att_cement_system
+    gas = lca._LCA['natural_gas']
+    cases, main_ci, performance, financial = [], [], [], {}
+    for enabled in (True, False):
+        system = create_att_cement_system(ree_recovery=enabled)
+        result, _, heat = evaluate_cement(system)
+        h2 = float(inventory._streams(system)['h2_product'].imass['H2'])
+        process_gwp = system.get_net_impact(lca.KEY) / (h2 * system.operating_hours)
+        credits = avoided_emissions.calculate_avoided_emissions(
+            system, original_ci=process_gwp, include_gcc=False, include_decomposition=False)['per_kg_h2']
+        fired = heat['fired_kW'] / float(gas['burner_efficiency'])
+        boiler = heat['remaining_steam_kW'] / float(gas['boiler_efficiency'])
+        cases.append(dict(scenario='S4', ree_enabled=enabled, dcf_msp_usd_per_kg_H2=result['msp'],
+                          h2_kg_per_hour=h2, operating_hours=system.operating_hours))
+        main_ci.append(dict(scenario='S4', ree_enabled=enabled, basis='per_kg_h2', main_CI=credits['main_CI'],
+                            avoided_gcc_production_emissions=credits['avoided_gcc_production_emissions'],
+                            avoided_reo_production_emissions=credits['avoided_reo_production_emissions']))
+        performance.append(dict(scenario='S4', ree_enabled=str(enabled), fired_NG_LHV_kW=fired,
+                                boiler_NG_LHV_kW=boiler, external_NG_LHV_kW=fired + boiler))
+        financial = dict(IRR=result['tea'].IRR, duration=list(result['tea'].duration))
+    ef = lca._LCA['emission_factors']['natural_gas_combustion']['value']
+    return dict(ree_tea=dict(cases=cases),
+                assumptions=[dict(parameter='lca.emission_factors.natural_gas_combustion.value', value=ef)],
+                tables=dict(main_ci=main_ci, six_case_performance=performance,
+                            dcf_financial_assumptions=[dict(parameter=k, value=v) for k, v in financial.items()]))
+
+
+def current_cases(workbook_v, workbook_q, scenarios=('S1', 'S2', 'S3', 'S4')):
+    """Apply the workbook CCS and 45V/45Q basis to each scenario of the current model."""
+    model = current_model() if set(scenarios) - {'S4'} else None
+    s4 = s4_model() if 'S4' in scenarios else None
+    return {scenario: collect(Path(workbook_v), Path(workbook_q), s4 if scenario == 'S4' else model, scenario)[0]
+            for scenario in scenarios}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workbook_v',type=Path)
     parser.add_argument('workbook_q',type=Path)
-    parser.add_argument('--report',type=Path,required=True)
+    parser.add_argument('--report',type=Path,
+                        help='Replace the supplement in this report; without it, print the current S1-S4 cases')
     args = parser.parse_args()
+    if args.report is None:
+        print(json.dumps(current_cases(args.workbook_v,args.workbook_q),indent=2,default=float))
+        return
     print(json.dumps(integrate_report(args.report,args.workbook_v,args.workbook_q),indent=2))
 
 
