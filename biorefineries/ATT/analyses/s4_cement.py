@@ -1,10 +1,8 @@
 """Run the six active ATT cases and export three tables.
 
-Run with python -m biorefineries.ATT.analyses.s4_cement. Use
---compare-residue-use for the S4 on-site and off-site comparison.
+Run with python -m biorefineries.ATT.analyses.s4_cement.
 """
 
-import argparse
 import csv
 
 import biosteam as bst
@@ -91,7 +89,7 @@ def allocate_cement_heat(system):
                 installed_usd=used_kW / overlap * cfg["installed_usd_per_kW"])
 
 
-def evaluate_cement(system, *, on_site_residue_use=False):
+def evaluate_cement(system):
     """Apply the existing DCF and GWP methods to the simulated S4 boundary."""
     heat = allocate_cement_heat(system)
     hours = system.operating_hours
@@ -100,31 +98,20 @@ def evaluate_cement(system, *, on_site_residue_use=False):
     for stream in water:
         stream.price = tea._prices()["process_water"]
     mineral_cakes = [streams[ID] for ID in _CAKES.values() if ID in streams]
-    mineral_tpy = sum(s.F_mass for s in mineral_cakes) * hours / 1e3
-    use = CEMENT["beneficial_use"]
-    distance_km = 0.0 if on_site_residue_use else use["haul_distance_km_one_way"]
-    annual_transport = mineral_tpy * _transport_usd_per_wet_t(distance_km)
-    annual_handling = mineral_tpy * use["handling_usd_per_wet_t"]
     # No separation in these three routes produces a commercial GCC stream.
+    # Residue haul and handling are outside the boundary: no cost or burden.
     evaluated = tea.evaluate_att_tea(
         system, price_overrides={"CaOH2": 0.0}, caco3_sales=None, operating_hours=hours,
         product_prices={s.ID: 0.0 for s in mineral_cakes},
         extra_capital=[("Cement indirect heat recovery and delivery", heat["installed_usd"],
                         "S3 installed screening allowance; cement.yaml")],
         extra_voc=[("Cement heat recovery: avoided LP steam", -heat["saved_usd_ph"] * hours),
-                   ("Cement heat recovery: auxiliary electricity", heat["auxiliary_kW"] * bst.PowerUtility.price * hours),
-                   ("Mixed mineral residue haul", annual_transport),
-                   ("Mixed mineral residue handling", annual_handling)])
+                   ("Cement heat recovery: auxiliary electricity", heat["auxiliary_kW"] * bst.PowerUtility.price * hours)])
 
     applied = lca.apply_att_gwp(system, overrides=scenarios.lca_overrides(), caco3_treatment="none",
                                 beneficial_use_streams=tuple(s.ID for s in mineral_cakes))
     factors = applied["factors"]
     key = lca.KEY
-    system.define_process_impact(key, "Cement mineral residue transport", "t km",
-                                 lambda: mineral_tpy * distance_km,
-                                 use["truck_kgCO2e_per_metric_t_km"])
-    system.define_process_impact(key, "Cement mineral residue handling", "kWh",
-                                 lambda: mineral_tpy * use["handling_kWh_per_wet_t"], factors["electricity"])
     system.define_process_impact(key, "Cement slaking and wash water", "m3",
                                  lambda: sum(s.F_mass for s in water) * hours / lca._LCA["water_density_kg_per_m3"],
                                  factors["water_supply"])
@@ -134,17 +121,7 @@ def evaluate_cement(system, *, on_site_residue_use=False):
                                  lambda: heat["displaced_steam_kW"] * hours, -boiler_factor)
     system.define_process_impact(key, "Cement heat recovery: auxiliary electricity", "kWh",
                                  lambda: heat["auxiliary_kW"] * hours, factors["electricity"])
-    evaluated["residue_use"] = dict(
-        wet_residue_t_per_year=mineral_tpy, off_site_haul_distance_km_one_way=distance_km,
-        haul_USD_per_year=annual_transport, handling_USD_per_year=annual_handling,
-        haul_kgCO2e_per_year=mineral_tpy * distance_km * use["truck_kgCO2e_per_metric_t_km"])
     return evaluated, applied, heat
-
-
-def _transport_usd_per_wet_t(distance_km):
-    use = CEMENT["beneficial_use"]
-    round_trip_miles = 2.0 * distance_km / 1.609344
-    return round_trip_miles * use["truck_operating_usd_per_mile"] / use["payload_metric_t"]
 
 
 def _capacity_row(system, heat, ree_on):
@@ -238,8 +215,6 @@ def _coproduct_rows(system, ree_on, process_gwp):
     reo_credit = avoided_emissions.calculate_avoided_emissions(
         system, original_ci=process_gwp, include_gcc=False, include_decomposition=False
     )["per_kg_h2"]["avoided_reo_production_emissions"] * h2
-    use = CEMENT["beneficial_use"]
-    transport = _transport_usd_per_wet_t(use["haul_distance_km_one_way"]) + use["handling_usd_per_wet_t"]
     stored = lca._LCA["carbon_storage"]["credit_stored_carbon"]
     for stream in system.products:
         ID = stream.ID
@@ -250,7 +225,6 @@ def _coproduct_rows(system, ree_on, process_gwp):
         carbonate = stream.imass["CaCO3"]
         pre = preexisting.get(ID, 0.0)
         new = carbonate - pre
-        annual_wet_t = wet * hours / 1e3
         yield dict(
             REO="On" if ree_on else "Off", stream=ID, classification=headings[ID],
             wet_kg_per_h=wet, dry_kg_per_h=dry, contained_CaCO3_kg_per_h=carbonate,
@@ -264,7 +238,6 @@ def _coproduct_rows(system, ree_on, process_gwp):
             disposal_fee_USD_per_wet_t=max(-stream.price, 0.0) * 1e3,
             annual_revenue_USD=max(stream.price, 0.0) * wet * hours,
             annual_disposal_USD=max(-stream.price, 0.0) * wet * hours,
-            annual_haul_and_handling_USD=transport * annual_wet_t if ID in preexisting else 0.0,
             storage_credit_kgCO2e_per_h=(
                 -lca._stored_carbon_kgph(system, (ID,)) * 44.0095 / 12.011
                 if stored and ID in lca._LCA["waste_management"]["landfill_streams"] else 0.0),
@@ -305,31 +278,10 @@ def run_comparison():
     return capacity, coproducts, [row for rows in cases.values() for row in rows]
 
 
-def run_residue_use_comparison():
-    """Compare S4 residue outlets using the same solved process for each REO case."""
-    rows = []
-    for ree_on in (True, False):
-        cement = create_att_cement_system(ree_recovery=ree_on)
-        h2_annual = inventory._streams(cement)["h2_product"].imass["H2"] * cement.operating_hours
-        for on_site in (False, True):
-            result, _, _ = evaluate_cement(cement, on_site_residue_use=on_site)
-            ci = cement.get_net_impact(lca.KEY) / h2_annual
-            row = _comparison_row("S4 Cement Plant", ree_on, cement, result["msp"], ci, include_gcc=False)
-            rows.append(dict(row, residue_outlet="On-site" if on_site else "Off-site",
-                             **result["residue_use"]))
-    return rows
-
-
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compare-residue-use", action="store_true", help="Compare S4 residue outlets only.")
-    args = parser.parse_args()
-    if args.compare_residue_use:
-        tables = (("residue_use_comparison.csv", run_residue_use_comparison()),)
-    else:
-        capacity, coproducts, comparison = run_comparison()
-        tables = (("capacity_and_process.csv", capacity), ("coproducts_and_waste.csv", coproducts),
-                  ("tea_lca_comparison.csv", comparison))
+    capacity, coproducts, comparison = run_comparison()
+    tables = (("capacity_and_process.csv", capacity), ("coproducts_and_waste.csv", coproducts),
+              ("tea_lca_comparison.csv", comparison))
     directory = paths.output_dir("s4_cement")
     directory.mkdir(parents=True, exist_ok=True)
     for name, rows in tables:

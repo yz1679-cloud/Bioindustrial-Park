@@ -58,13 +58,5 @@ heat:
   # S3 screening allowances, applied on useful heat delivered by the installed train.
   installed_usd_per_kW: 500
   auxiliary_kW_per_kW: 0.01
-beneficial_use:
-  # Provisional local, non-calcining outlet. Apply to actual as-shipped wet mass.
-  haul_distance_km_one_way: 50
-  payload_metric_t: 22
-  # Round-trip operating cost, based on ATRI 2024 average of $2.26/vehicle-mile.
-  truck_operating_usd_per_mile: 2.26
-  # https://www.epa.gov/climateleadership/ghg-emission-factors-hub
-  truck_kgCO2e_per_metric_t_km: 0.116  # EPA medium/heavy-duty freight factor, converted.
-  handling_usd_per_wet_t: 2.0  # Screening allowance for loading/conditioning, including loader energy.
-  handling_kWh_per_wet_t: 0.5  # Activity proxy for loader energy in LCA.
+# Mixed mineral residues go to a provisional non-calcining beneficial-use outlet.
+# Their haul and handling are outside the system boundary: no TEA cost and no LCA burden.

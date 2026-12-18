@@ -80,8 +80,6 @@ _STAGES = {
     "Electricity: chilled-water supply": "Purchased electricity",
     "Wastewater treatment": "Waste management",
     "Landfill: solid residues": "Waste management",
-    "Cement mineral residue transport": "Waste management",
-    "Cement mineral residue handling": "Waste management",
     "Biogenic carbon stored in beneficial-use solids (credit)": "Stored biogenic carbon",
     "Cement slaking and wash water": "Water supply",
     "Cement heat recovery: avoided LP steam": "Onsite fuel combustion and natural gas supply chain",

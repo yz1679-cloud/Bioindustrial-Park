@@ -76,7 +76,6 @@ def test_cake_wash_and_coproduct_fate(cement):
             -r["new_biogenic_CaCO3_kg_per_h"] * streams["lime"].chemicals.CO2.MW / streams["lime"].chemicals.CaCO3.MW,
             abs=1e-4)
         assert r["annual_disposal_USD"] == r["annual_revenue_USD"] == r["displacement_credit_kgCO2e_per_h"] == 0.0
-        assert r["annual_haul_and_handling_USD"] > 0.0
     assert streams["salt_cake"].price < 0.0
 
 
@@ -109,21 +108,3 @@ def test_tea_lca_reconciliation(cement):
     rows = lca.get_att_gwp_contributions(system, applied)
     assert sum(r["GWP_kgCO2e_per_kg_H2"] for r in rows[:-1]) == pytest.approx(
         rows[-1]["GWP_kgCO2e_per_kg_H2"], abs=1e-8)
-
-
-def test_on_site_residue_removes_only_transport(cement):
-    system, (off_site, _, _) = cement
-    old_net = system.get_net_impact(lca.KEY)
-    boundary = [(s.ID, s.F_mass) for s in (*system.feeds, *system.products)]
-    on_site, _, _ = evaluate_cement(system, on_site_residue_use=True)
-    try:
-        off = off_site["residue_use"]
-        on = on_site["residue_use"]
-        assert off["haul_USD_per_year"] > 0.0
-        assert on["haul_USD_per_year"] == on["haul_kgCO2e_per_year"] == 0.0
-        assert on["handling_USD_per_year"] == pytest.approx(off["handling_USD_per_year"])
-        assert off_site["tea"].VOC - on_site["tea"].VOC == pytest.approx(off["haul_USD_per_year"])
-        assert old_net - system.get_net_impact(lca.KEY) == pytest.approx(off["haul_kgCO2e_per_year"])
-        assert [(s.ID, s.F_mass) for s in (*system.feeds, *system.products)] == boundary
-    finally:
-        evaluate_cement(system)
