@@ -15,14 +15,15 @@ class TestHotCaptureBalance(unittest.TestCase):
         cls.bed = ATTScrubber('capture_balance',
             ins=(bst.Stream(None, H2=8., CO2=4.4, Water=100., units='kg/hr',
                             T=773.15, phase='g'), bst.Stream(None)),
-            outs=(bst.Stream(None),), T=773.15)
+            outs=(bst.Stream(None),))
         cls.bed.simulate()
 
     def test_capture_first_law(self):
         u = self.bed
         enthalpy_change = sum(s.Hnet for s in u.outs)-sum(s.Hnet for s in u.ins)
         heat = sum(hu.unit_duty for hu in u.heat_utilities)
-        self.assertAlmostEqual(heat, enthalpy_change, delta=1e-7*max(1., abs(enthalpy_change)))
+        self.assertEqual(heat, 0.)
+        self.assertAlmostEqual(enthalpy_change, 0., delta=1e-6)
 
     def test_diagnostic_heat_parts_close_to_net_duty(self):
         parts = [value for key, value in self.bed.design_results.items()

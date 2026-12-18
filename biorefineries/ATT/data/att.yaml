@@ -183,7 +183,7 @@ att:
     fresh_naoh_form: aqueous_solution
     fresh_naoh_wt_frac: 0.50
     fresh_naoh_temperature_K: 298.15
-    # Both fresh_naoh_solid (historical ID) and leachate_naoh carry this solution.
+    # The M1 makeup stream carries this solution under the historical ID fresh_naoh_solid.
   reactor:
     target_temperature_K: 773.15
     heat_loss_fraction: 0.05
@@ -401,21 +401,14 @@ att:
     # Salt crystallizer on the EC1 concentrate (NaCl, KCl nearly insoluble in 50 wt % NaOH): a vessel and a solids centrifuge
     # (BioSTEAM MixTank and SolidsCentrifuge; PRELIMINARY, carbon-steel/stainless defaults, no solubility data). The salt cake
     # entrains 10 wt % of liquor (its NaOH is lost) and is disposed at the solid-waste price.
-    # REE recovery from the ATT char (user decision 2026-11-03, switch default ON; ree_recovery=False in scenarios.create turns it off):
-    # the washed char cake is leached with 0.1 M HCl, the REE are precipitated with oxalic acid, only the oxalate precipitate is roasted
-    # at 900 C and the REE product is sold on its REO content; the leached char is the residue product (price tea.yaml prices.att_char, 0);
-    # the spent leachate (neutralized by the Na2CO3 of the cake liquor) is recycled to the dissolver D1.
-    # Revised experimental brief: 737 mg TREE/kg total dry presscake, with 60 %
-    # overall recovery on this feed basis. REO is the oxide equivalent of TREE.
-    # Existing 1.31 wt % REO product grade is supplied by filler from the char's
-    # Ash and entrained salts. Residual REO equivalent leaves with the char.
-    # The per-kg-char reagent doses and oxalate stoichiometry check are retained.
+    # Washed cake is acid-leached and filtered. Calcium and REE oxalates are
+    # precipitated from the filtrate and calcined. Spent liquor goes to treatment.
     ree_recovery:
       enabled: true
       seaweed_TREE_ppm: 737.0
       REO_per_TREE: 1.169
       overall_recovery: 0.6
-      product_REO_wt_frac: 0.0131
+      product_REO_wt_frac: 0.0151      # UCLA equivalent REO comparison grade; only an explicit sensitivity override limits Ca precipitation
       REE_molar_mass: 149.1
       oxalate_per_REE: 1.5
       # Reagent doses of a char far richer in REE than the lab's (a seaweed soaked in a concentrated REE solution): with the switch on, the
@@ -436,10 +429,13 @@ att:
         residue_g_per_g_dry_seaweed: 0.15
         product_Nd2O3_purity: 0.9882
         overall_Nd_recovery: 0.603
-      hcl_mol_per_kg_char: 0.5
-      leach_liquor_kg_per_kg_char: 5.0
-      oxalic_mol_per_kg_char: 0.042
-      oxalate_solution_kg_per_kg_char: 0.42
+      hcl_mol_per_kg_char: 5.0
+      leach_liquor_kg_per_kg_char: 5.0 # nominal 5 mL/g at the 1 kg/L screening density
+      hcl_basis: "UCLA nominal charge of 1 M HCl at 5 mL/g dry ATT insoluble ash, the full water-insoluble portion of the washed ATT solid residue. Entrained alkalinity consumes part of this charge."
+      calcium_basis: "The raw Sargassum calcium assay provisionally bounds calcium in dry presscake. Only the acid-reactive CaO equivalent withdrawn from existing Ash is materialized. Actual presscake calcium, mineral form and reactive fraction require measurement."
+      oxalic_mol_per_kg_char: 3.0
+      oxalate_solution_kg_per_kg_char: 3.0 # nominal 3 mL/g at the 1 kg/L screening density
+      oxalate_basis: "UCLA 1 M oxalic acid at 3 mL/g dry ATT insoluble ash. Add it to the LC1 filtrate. After REE precipitation, remaining oxalate precipitates dissolved calcium as monohydrate within stoichiometric limits."
       cake_moisture_wt_frac: 0.30
       leach_tau_h: 1.0
       oxalate_tau_h: 0.5
@@ -448,6 +444,23 @@ att:
       roaster_heat_loss_fraction: 0.45
       roaster_area_m2_per_t_per_day: 3.14
       roaster_refractory_factor: 2.0
+      validation:
+        status: "UCLA small-sample comparison only. The 737 mg/kg dry presscake TREE, 1.3 wt% elemental REE product grade (about 1.51 wt% REO), and 0.15 g/g calcined product yield come from the same experiment."
+        product_elemental_REE_wt_frac: 0.013
+        spent_liquor_HCl_mol_per_L: 0.5
+        spent_liquor_TDS_g_per_L: 30.0
+        product_yield_kg_per_kg_insoluble_ash: 0.15
+        CO2_kg_per_kg_product: 1.6
+        reaction_water_kg_per_kg_product: 0.3
+        exhaust_CO2_wet_mol_frac: 0.20 # estimate depends on excess air
+    roaster_carbonation:
+      co2_capture: 0.99             # transferred from SCRUB, unvalidated on RO1 gas
+      lime_excess: 1.10             # mol active Ca(OH)2 per mol CO2 captured
+      tau_h: 0.50
+      temperature_K: 313.15         # cooling-water-screened wet lime contactor
+      pressure_drop_Pa: 5000.0      # screening blower load
+      blower_efficiency: 0.60
+      disposition: "Wet carbonate solids go to off-site disposal with no sale or permanent storage assumed. Vessel and cooling service use screening correlations. Packing and blower capital are uncosted."
     salt_crystallizer:
       removal_fraction: 0.99
       cake_liquor_wt_frac: 0.10
@@ -460,12 +473,10 @@ att:
     # approximations; see scenario_docs/HIGH_TEMPERATURE_CO2_CAPTURE.md.
     co2_scrubber:
       enabled: true
-      temperature_K: 773.15             # UCLA requested hot gas-solid carbonation, directly after U2
       co2_capture: 0.99                 # share of the gas CO2 fixed as CaCO3
       lime_excess: 1.1                  # Ca(OH)2 fed per CO2 captured (the excess leaves with the cake)
       solids_tau_h: 0.5                 # former contact time transferred to solids holdup; unvalidated design proxy
-      thermal_carrier_span_K: 1.0        # numerical near-isothermal HXN carrier span, not a kinetic assumption
-      design_status: "Existing net carbonation conversion retained at 500 C as an engineering assumption; no decomposition or kinetics, not experimentally validated. Vessel density/fill/aspect/alloy reuse U2 basis; F3 native vertical separator shell is a gas-solid cost proxy, with ideal solids collection and no dewatering. Internals, pressure drop, hot discharge hardware and elevated-temperature stress are uncosted."
+      design_status: "SCRUB solves an adiabatic enthalpy balance with the hot U2 gas and as-received lime. The retained carbonation conversions at the calculated outlet temperature await experimental validation. Vessel density/fill/aspect/alloy reuse the U2 basis. F3 uses a vertical separator-shell cost proxy and ideal dry solids collection. Internals, pressure drop, hot discharge hardware and elevated-temperature stress are uncosted."
     # Waste carbide lime of an acetylene plant (CaC2 + 2 H2O -> C2H2 + Ca(OH)2), used for the C1 causticization and the
     # CO2 scrubber. Free and burden-free (scenario lime: waste). It is a filter-pressed paste: the flows below are set so
     # that the Ca(OH)2 of the stream equals the requirement of C1 / the scrubber; the rest is carried along.
@@ -473,10 +484,10 @@ att:
       enabled: true
       dry_basis_wt_frac:            # of the dry lime
         CaOH2: 0.92                 # Ca(OH)2
-        CaCO3: 0.0                  # revised UCLA composition: no incoming carbonate
-        LimeInerts: 0.08            # revised UCLA composition: all remaining dry solids inert
+        CaCO3: 0.04                 # original incoming carbonate fraction
+        LimeInerts: 0.04            # lumped inert minerals
       moisture_wt_frac: 0.40        # filter-pressed paste: 30-50 wt % water (EIGA Doc 143/25)
-      source: "User-supplied UCLA engineering basis: 40 wt% as-received water; dry solids 92 wt% Ca(OH)2 and 8 wt% inert minerals. Existing stoichiometric dosing retained for both lime users. No separate pre-drying. Trace impurities remain unmodelled."
+      source: "Restored original shared carbide-lime basis for SCRUB and C1: 40 wt% as-received water; dry solids 92 wt% Ca(OH)2, 4 wt% CaCO3 and 4 wt% inert minerals. Dose follows active Ca(OH)2. SCRUB receives the paste directly."
     # Wash of the F1 ash/residue cake (user decision 2026-11-02): one
     # ideal stage, no dryer; the wash liquor joins the carbonate solution that feeds C1 (its Na2CO3 is causticized, its
     # NaOH recovered).
@@ -636,12 +647,22 @@ att:
       att_sargassum_feed: [input, feedstock, "Wet Sargassum presscake entering dryer D0."]
       dryer_air: [input, ambient_air, "D0 drying air; no burden."]
       caco3_dryer_air: [input, ambient_air, "D2 drying air (F2 CaCO3 cake); no burden."]
-      scrubber_dryer_air: [input, ambient_air, "D3 drying air (scrubber CaCO3 cake); no burden."]
       caco3_dryer_backup_fuel: [input, fuel, "Not used in the baseline (zero flow)."]
-      scrubber_dryer_backup_fuel: [input, fuel, "Not used in the baseline (zero flow)."]
       dryer_backup_fuel: [input, fuel, "Not used in the baseline (zero flow)."]
       dissolution_water: [input, process_water, "D1 dissolution water."]
       lime: [input, reagent, "Ca(OH)2, stoichiometric x lime_equiv."]
+      ckd_C1: [input, reagent, "S4 dry cement kiln dust for C1 slaking."]
+      ckd_SCRUB: [input, reagent, "S4 dry cement kiln dust for SCRUB slaking."]
+      ckd_RO1C: [input, reagent, "S4 dry cement kiln dust for RO1C slaking."]
+      cbpd_C1: [input, reagent, "S4 dry cement bypass dust for C1 slaking."]
+      cbpd_SCRUB: [input, reagent, "S4 dry cement bypass dust for SCRUB slaking."]
+      cbpd_RO1C: [input, reagent, "S4 dry cement bypass dust for RO1C slaking."]
+      slaking_water_C1: [input, process_water, "S4 C1 hydration and slurry preparation water."]
+      slaking_water_SCRUB: [input, process_water, "S4 SCRUB hydration and slurry preparation water."]
+      slaking_water_RO1C: [input, process_water, "S4 RO1C hydration and slurry preparation water."]
+      cement_brine_C1: [output, wastewater, "S4 C1 dust wash liquor for saline wastewater treatment."]
+      cement_brine_SCRUB: [output, wastewater, "S4 SCRUB dust wash liquor for saline wastewater treatment."]
+      cement_brine_RO1C: [output, wastewater, "S4 RO1C dust wash liquor for saline wastewater treatment."]
       fresh_naoh_solid: [input, reagent, "50 wt% aqueous NaOH makeup; historical stream ID retained."]
       h2_product: [output, main_product, "Compressed hydrogen-rich product gas at 2 MPa, without PSA; H2 component mass is less than total gas mass."]
       u3_tail_gas: [output, coproduct_offgas, "Inactive placeholder in the current scenarios because PSA is disabled; PSA sensitivity cases route tail gas to the U2 burner."]
@@ -652,7 +673,6 @@ att:
       f2_wash_liquor: [output, liquid_waste, "F2 wash filtrate containing water and dissolved sodium; recycled internally to D1 in the current scenarios."]
       liquor_purge: [output, liquid_waste, "Alkaline purge (NaOH/Na2CO3); neutralization and treatment."]
       scrubber_lime: [input, reagent, "Waste-lime feed to the active CO2 scrubber in the current ATT scenarios."]
-      scrubber_makeup_water: [input, process_water, "Makeup slurry water of the CO2 scrubber."]
       u3_scrubbed_gas: [internal, process, "Hot captured gas leaving F3, to U3HX before condensation."]
       capture_gas_solids: [internal, process, "Hot gas, steam and carbonation solids from SCRUB to F3."]
       capture_hot_solids: [internal, process, "Dry F3 solids to SC3 sensible cooler; no wet filtration or cake drying."]
@@ -670,22 +690,23 @@ att:
       leach_water: [input, process_water, "Fresh makeup to the shared LC1/LC2 liquor, after condensate reuse."]
       condensate_to_leach: [internal, recycle, "Surplus condensate supplied to the shared LC1/LC2 liquor through LC1."]
       condensate_surplus_leach: [internal, process, "Surplus condensate before the leach water takeoff."]
-      leachate_naoh: [input, reagent, "NaOH for the HCl left after neutralization by the Na2CO3 and NaOH of the LC1 cake liquor."]
       roaster_air: [input, ambient_air, "Roaster combustion air; no burden."]
-      ree_product: [output, coproduct, "Roasted REE oxalate with mineral filler (1.31 wt % REO), sold on its REO content (tea.yaml prices.REO)."]
-      att_char_unleached: [internal, process, "Washed char cake to the HCl leach LC1."]
-      ree_leached_slurry: [internal, process, "Neutralized slurry and shared process water from LC1 to oxalate precipitation in LC2."]
+      roaster_capture_lime: [input, reagent, "Waste lime paste for RO1 exhaust carbonation."]
+      ree_product: [output, coproduct, "Calcined oxalates: REO, CaO and entrained salts. Sold on its modeled REO content."]
+      att_char_unleached: [internal, process, "Washed ATT insoluble ash cake to LC1. The dose basis is its dry water-insoluble solids."]
+      ree_leach_filtrate: [internal, process, "LC1 filtrate containing dissolved REE and calcium for LC2."]
+      oxalate_solution_water: [internal, process, "Water allocated to the nominal 1 M oxalic acid charge in LC2."]
       leach_co2: [output, air_emission, "CO2 of the carbonate that neutralizes the HCl (biogenic)."]
-      roaster_exhaust: [output, air_emission, "Roaster exhaust: CO2 (biogenic char carbon and fossil oxalate), water vapor, N2 and O2."]
+      roaster_exhaust: [internal, process, "Kiln gas to RO1C containing fossil oxalate CO2, water vapor and air gases."]
+      roaster_capture_vent: [output, air_emission, "RO1C vent containing residual kiln CO2 and air gases; separate from H2."]
+      roaster_capture_residue: [output, solid_waste, "Wet carbonate residue from RO1C, sent to off-site disposal."]
       roaster_feed: [internal, process, "REE oxalate cake from LC2 to roaster RO1."]
-      spent_leachate: [internal, recycle, "Spent leachate, recycled to the dissolver D1."]
+      spent_leachate: [output, liquid_waste, "Acidic LC2 liquor with dissolved salts and residual oxalic acid, sent to separate off-site treatment."]
       salt_cake: [output, solid_waste, "Salt cake of the crystallizer XL1: NaCl and KCl of the seaweed ash with 10 wt % entrained liquor; disposal."]
       att_residue_untracked: [output, untracked_carbon, "Lumped residual carbon of U2 beyond the carbonate, the measured gas and the char (RS1): no measured sink; no credit, no cost."]
       ec1_concentrate: [internal, process, "EC1 concentrate before the salt crystallizer."]
       caco3_dryer_exhaust: [output, air_emission, "D2 drying air and water vapor; no GHG."]
-      scrubber_dryer_exhaust: [output, air_emission, "D3 drying air and water vapor; no GHG."]
       caco3_dryer_emissions: [output, air_emission, "Zero flow in the baseline."]
-      scrubber_dryer_emissions: [output, air_emission, "Zero flow in the baseline."]
     lca:
       impact: "GWP100, kg CO2e"
       # Steam is generated in a natural-gas boiler: fuel = steam heat / efficiency.
@@ -696,6 +717,7 @@ att:
       # (Humbird et al. 2011): tower 1598 kW per 557183 kmol/h, pump 1021 kW
       # per 609624 kmol/h of circulating water.
       cooling_water_kW_per_kmolph: [0.0028680, 0.0016748]
+      chilled_water_COP: 4.0  # Purchased chilled-water electricity proxy when a load selects this agent.
     # Engineering estimates for equipment that has no BioSTEAM cost in the
     # model (TEA input only; no effect on mass or energy balances).
     equipment_sizing:

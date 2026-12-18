@@ -57,7 +57,7 @@ def tables(data):
             elif scenario == 'S3':
                 steam = industrial['used_average_kW']
                 auxiliary = industrial['auxiliary_average_kW']
-            fired_fuel = utilities['U2 natural gas: fuel input (LHV)']*dry/MJ_PER_KWH - gas/burner
+            fired_fuel = utilities['Direct-fired natural gas: fuel input (LHV)']*dry/MJ_PER_KWH - gas/burner
             boiler_fuel = utilities['LP steam: boiler natural gas (LHV)']*dry/MJ_PER_KWH - steam/eta
             power = utilities['Electricity: total']*dry + auxiliary
             h2 = base['products']['h2_component_kgph']

@@ -15,9 +15,9 @@ dependent). The standard ATT S1 LCA applies scenarios.lca_overrides (waste lime
 is burden-free); apply_att_gwp without overrides is the reference treatment:
 
 - purchased materials: stream characterization factors (Stream.set_CF);
-- natural gas (U2) and LP steam: utility-agent factors equivalent to
+- direct-fired natural gas and LP steam: utility-agent factors equivalent to
   fuel = delivered heat-utility duty / efficiency, applied once (the duty
-  already includes the 5 % process heat loss); steam is not also counted
+  already includes equipment heat-loss allowances); steam is not also counted
   as fuel;
 - cooling water: agent factor on circulating water, equal to the BioSTEAM
   CoolingTower electricity (not in the unit power utilities);
@@ -54,26 +54,41 @@ __all__ = (
 _LCA = load_assumptions("lca.yaml")["lca"]
 KEY = _LCA["impact_key"]
 _EF = _LCA["emission_factors"]
+_RO1_FOSSIL_CO2 = "Fossil oxalate CO2 (RO1)"
+_RO1_DISPOSAL_CO2 = "Fossil CO2 from roaster capture residue disposal"
+_WASTEWATER_OXALATE_CO2 = "Fossil oxalate CO2 from wastewater treatment"
+_LEACHATE_NEUTRALIZATION = "Leachate neutralization (NaOH)"
+_LIME_FEED_IDS = ("lime", "scrubber_lime", "roaster_capture_lime")
+_PROCESS_WATER_IDS = ("dissolution_water", "f2_wash_water", "f1_wash_water", "leach_water")
 _MW = {"NaOH": 39.99711, "Na2CO3": 105.9888, "H2SO4": 98.07848, "H2O": 18.01528}
-_FEED_FACTORS = {"fresh_naoh_solid": ("NaOH", "NaOH"), "leachate_naoh": ("NaOH", "NaOH"),
-                 "dissolution_water": ("Water", "water_supply"),
-                 "scrubber_makeup_water": ("Water", "water_supply"),
-                 "f2_wash_water": ("Water", "water_supply"), "f1_wash_water": ("Water", "water_supply")}
+_FEED_FACTORS = {"fresh_naoh_solid": ("NaOH", "NaOH"),
+                 **{ID: ("Water", "water_supply") for ID in _PROCESS_WATER_IDS}}
 _STAGES = {
     "NaOH makeup": "Chemical supply",
     "HCl (31% solution)": "Chemical supply",
     "Oxalic acid": "Chemical supply",
     "Ca(OH)2": "Chemical supply",
     "Purge neutralization (H2SO4)": "Chemical supply",
+    _LEACHATE_NEUTRALIZATION: "Chemical supply",
     "Process water (D1)": "Water supply",
-    "Natural gas U2: combustion": "Onsite fuel combustion",
+    "Direct-fired natural gas: combustion": "Onsite fuel combustion",
     "Natural gas boiler (LP steam): combustion": "Onsite fuel combustion",
-    "Natural gas U2: upstream supply": "Natural gas supply chain",
+    "Direct-fired natural gas: upstream supply": "Natural gas supply chain",
     "Natural gas boiler (LP steam): upstream supply": "Natural gas supply chain",
     "Electricity: process units": "Purchased electricity",
     "Electricity: cooling tower and CW pumps": "Purchased electricity",
+    "Electricity: chilled-water supply": "Purchased electricity",
     "Wastewater treatment": "Waste management",
     "Landfill: solid residues": "Waste management",
+    "Cement mineral residue transport": "Waste management",
+    "Cement mineral residue handling": "Waste management",
+    "Biogenic carbon stored in beneficial-use solids (credit)": "Stored biogenic carbon",
+    "Cement slaking and wash water": "Water supply",
+    "Cement heat recovery: avoided LP steam": "Onsite fuel combustion and natural gas supply chain",
+    "Cement heat recovery: auxiliary electricity": "Purchased electricity",
+    _RO1_FOSSIL_CO2: "Direct process emissions (fossil)",
+    _RO1_DISPOSAL_CO2: "Waste management",
+    _WASTEWATER_OXALATE_CO2: "Waste management",
     "Biogenic carbon stored in landfilled solids (credit)": "Stored biogenic carbon",
 }
 
@@ -113,16 +128,44 @@ def _h2so4_kgph(sys):
     return H / 2.0 * _MW["H2SO4"]
 
 
-def _landfill_kgph(sys):
+def _leachate_naoh_kgph(sys):
+    """Off-site NaOH as active solute, separate from alkaline purge treatment."""
+    n = _LCA["acidic_leachate_neutralization"]
+    brine = next((s for s in sys.products if s.ID == n["stream"]), None)
+    if brine is None:
+        return 0.0
+    acid = sum(equivalents * float(brine.imol[ID]) for ID, equivalents in n["acid_equivalents"].items())
+    return acid * brine.chemicals.NaOH.MW
+
+
+def _wastewater_oxalate_co2_kgph(brine):
+    fraction = float(_LCA["wastewater_oxalate_oxidation"]["carbon_to_co2_fraction"])
+    carbon = brine.imol["OxalicAcid"] * brine.chemicals.OxalicAcid.atoms["C"]
+    return float(carbon * brine.chemicals.CO2.MW * fraction)
+
+
+def _landfill_kgph(sys, beneficial_use_streams=()):
     s = inv._streams(sys)
     products = {p.ID for p in sys.products}
-    return sum(float(s[ID].F_mass) for ID in _LCA["waste_management"]["landfill_streams"] if ID in products)
+    return sum(float(s[ID].F_mass) for ID in _LCA["waste_management"]["landfill_streams"]
+               if ID in products and ID not in beneficial_use_streams)
+
+
+def _ro1_fossil_co2_kgph(roaster):
+    """Fossil CO2 generated in RO1 upstream of exhaust treatment."""
+    return float(roaster.outs[1].imass["CO2"])
+
+
+def _ro1_carbonate_co2_kgph(capture):
+    """CO2 equivalent of newly formed carbonate, excluding lime impurities."""
+    carbonate = capture.outs[1].imol["CaCO3"] - capture.ins[1].imol["CaCO3"]
+    return float(carbonate * capture.chemicals["CO2"].MW)
 
 
 _LIME_OF_CAKE = {"caco3_cake": "lime", "scrubber_cake": "scrubber_lime"}     # cake -> the lime stream whose CaCO3 it carries
 
 
-def _stored_carbon_kgph(sys):
+def _stored_carbon_kgph(sys, stream_IDs=None):
     """
     Sargassum carbon (kg C/h) credited as stored in the solids: the carbon of the landfill streams and cakes (the CaCO3 of the
     cakes, sold or not, and the U2 residual product), without the soluble Na2CO3 (leachable, no permanence basis) and without
@@ -131,8 +174,9 @@ def _stored_carbon_kgph(sys):
     s = inv._streams(sys)
     products = {p.ID for p in sys.products}
     stored = 0.0
-    for ID in _LCA["waste_management"]["landfill_streams"]:
-        if ID not in products:
+    waste = _LCA["waste_management"]
+    for ID in waste["landfill_streams"] if stream_IDs is None else stream_IDs:
+        if ID not in products or ID in waste["landfill_streams_without_storage_credit"]:
             continue
         stream = s[ID]
         lime_ID = _LIME_OF_CAKE.get(ID)
@@ -152,7 +196,7 @@ def _cooling_water_kWh_per_kg():
 # Factors -> BioSTEAM
 # ---------------------------------------------------------------------------
 
-def apply_att_gwp(sys, lime_source=None, overrides=None):
+def apply_att_gwp(sys, lime_source=None, overrides=None, *, caco3_treatment=None, beneficial_use_streams=()):
     """
     Set all GWP100 characterization factors on the frozen system.
     """
@@ -186,7 +230,7 @@ def apply_att_gwp(sys, lime_source=None, overrides=None):
         st = s["fresh_oxalic_acid"]
         st.set_CF(KEY, f["oxalic_acid"] * float(st.imass["OxalicAcid"]) / float(st.F_mass))
     # The lime factor is per kg of Ca(OH)2; the lime streams carry water and impurities (waste carbide lime paste).
-    for ID in ("lime", "scrubber_lime"):
+    for ID in _LIME_FEED_IDS:
         if ID in s and float(s[ID].F_mass) > 0.0:
             s[ID].set_CF(KEY, f[lime_key] * float(s[ID].imass["CaOH2"]) / float(s[ID].F_mass))
 
@@ -195,7 +239,7 @@ def apply_att_gwp(sys, lime_source=None, overrides=None):
     eta = _LCA["natural_gas"]
     # BioSTEAM flags the 298 K natural-gas agent as a cooling agent and
     # rejects a positive kJ-basis factor, so the same duty-based factor is
-    # expressed per kg of agent: kJ delivered per kg from this system's U2
+    # expressed per kg of agent: kJ delivered per kg from this system's direct-fired
     # heat utility. The fuel energy stays duty / burner efficiency.
     gas = [hu for hu in sys.heat_utilities if hu.agent.ID == "natural_gas"]
     if gas:
@@ -207,7 +251,10 @@ def apply_att_gwp(sys, lime_source=None, overrides=None):
     bst.settings.set_utility_agent_CF("cooling_water", KEY, _cooling_water_kWh_per_kg() * f["electricity"],
                                       basis="kg")
     used = {hu.agent.ID for hu in sys.heat_utilities}
-    if not used <= {"natural_gas", "low_pressure_steam", "cooling_water"}:
+    if "chilled_water" in used:
+        cop = inv._LCA["chilled_water_COP"]
+        bst.settings.set_utility_agent_CF("chilled_water", KEY, -f["electricity"] / (3600.0 * cop), basis="kJ")
+    if not used <= {"natural_gas", "low_pressure_steam", "cooling_water", "chilled_water"}:
         raise ValueError(f"Utility agents without GWP factors: {used}")
     bst.settings.set_electricity_CF(KEY, consumption=f["electricity"], basis="kWhr")
 
@@ -220,18 +267,36 @@ def apply_att_gwp(sys, lime_source=None, overrides=None):
                               lambda: _wastewater_m3ph(sys) * hours, f["wastewater_treatment"])
     sys.define_process_impact(KEY, "Purge neutralization (H2SO4)", "kg",
                               lambda: _h2so4_kgph(sys) * hours, f["H2SO4"])
+    brine = s.get("spent_leachate")
+    if brine is not None:
+        sys.define_process_impact(KEY, _LEACHATE_NEUTRALIZATION, "kg NaOH",
+                                  lambda: _leachate_naoh_kgph(sys) * hours, f["NaOH"])
+        sys.define_process_impact(KEY, _WASTEWATER_OXALATE_CO2, "kg CO2",
+                                  lambda: _wastewater_oxalate_co2_kgph(brine) * hours, 1.0)
     sys.define_process_impact(KEY, "Landfill: solid residues", "kg",
-                              lambda: _landfill_kgph(sys) * hours, f["inert_landfill"])
+                              lambda: _landfill_kgph(sys, beneficial_use_streams) * hours, f["inert_landfill"])
+    capture = inv._units(sys).get("RO1C")
+    if capture is not None:
+        sys.define_process_impact(KEY, _RO1_FOSSIL_CO2, "kg CO2",
+                                  lambda: float(capture.outs[0].imass["CO2"]) * hours, 1.0)
+        sys.define_process_impact(KEY, _RO1_DISPOSAL_CO2, "kg CO2",
+                                  lambda: _ro1_carbonate_co2_kgph(capture) * hours, 1.0)
     stored = 1.0 if _LCA["carbon_storage"]["credit_stored_carbon"] else 0.0
+    remaining_storage = tuple(ID for ID in _LCA["waste_management"]["landfill_streams"]
+                              if ID not in beneficial_use_streams)
     sys.define_process_impact(KEY, "Biogenic carbon stored in landfilled solids (credit)", "kg CO2",
-                              lambda: -stored * _stored_carbon_kgph(sys)
+                              lambda: -stored * _stored_carbon_kgph(sys, remaining_storage)
                               * 44.0095 / 12.011 * hours, 1.0)
+    if beneficial_use_streams:
+        sys.define_process_impact(KEY, "Biogenic carbon stored in beneficial-use solids (credit)", "kg CO2",
+                                  lambda: -stored * _stored_carbon_kgph(sys, beneficial_use_streams)
+                                  * 44.0095 / 12.011 * hours, 1.0)
     # Natural gas displaced by the PSA tail gas burned in the U2 burner (fuel basis, MJ).
     sys.define_process_impact(KEY, "Natural gas displaced by PSA tail gas (burned in U2)", "MJ fuel",
                               lambda: -inv.get_att_tail_gas_offset(sys)["offset_MJph"] * hours, ng)
 
     # CaCO3 coproduct (BioSTEAM subtracts product impacts as displacement).
-    treatment = _LCA["coproduct"]["CaCO3_treatment"]
+    treatment = _LCA["coproduct"]["CaCO3_treatment"] if caco3_treatment is None else caco3_treatment
     if treatment == "substitution":
         CF = _LCA["coproduct"]["CaCO3_substitution_CF"]
         if CF is None:
@@ -267,13 +332,11 @@ def get_att_gwp_contributions(sys, applied):
                          GWP_kgCO2e_per_kg_dry=gwp_yr / dry_yr, GWP_kgCO2e_per_kg_H2=gwp_yr / h2_yr,
                          source=source))
 
-    naoh = [s[ID] for ID in ("fresh_naoh_solid", "leachate_naoh") if ID in s]
-    # C1 lime and the CO2-scrubber lime carry the same factor (apply_att_gwp); both are in this line.
-    limes = [s[ID] for ID in ("lime", "scrubber_lime") if ID in s]
-    waters = [s[ID] for ID in ("dissolution_water", "scrubber_makeup_water", "f2_wash_water",
-                                                      "f1_wash_water") if ID in s]
-    add("NaOH makeup", sum(n.imass["NaOH"] for n in naoh) * hours, "kg NaOH", f["NaOH"], "kg CO2e/kg NaOH",
-        sum(n.get_impact(KEY) for n in naoh) * hours, _EF["NaOH"]["source"])
+    naoh = s["fresh_naoh_solid"]
+    limes = [s[ID] for ID in _LIME_FEED_IDS if ID in s]
+    waters = [s[ID] for ID in _PROCESS_WATER_IDS if ID in s]
+    add("NaOH makeup", naoh.imass["NaOH"] * hours, "kg NaOH", f["NaOH"], "kg CO2e/kg NaOH",
+         naoh.get_impact(KEY) * hours, _EF["NaOH"]["source"])
     add("Ca(OH)2", sum(l.imass["CaOH2"] for l in limes) * hours, "kg", f[applied["lime_source"]], "kg CO2e/kg",
         sum(l.get_impact(KEY) for l in limes) * hours,
         f"{applied['lime_source']}: {_EF[applied['lime_source']]['source']}")
@@ -290,7 +353,7 @@ def get_att_gwp_contributions(sys, applied):
 
     eta = _LCA["natural_gas"]
     ng = f["natural_gas_combustion"] + f["natural_gas_upstream"]
-    for agent, label, efficiency in (("natural_gas", "Natural gas U2", eta["burner_efficiency"]),
+    for agent, label, efficiency in (("natural_gas", "Direct-fired natural gas", eta["burner_efficiency"]),
                                      ("low_pressure_steam", "Natural gas boiler (LP steam)",
                                       eta["boiler_efficiency"])):
         gwp = sys.get_net_heat_utility_impact(agent, KEY)
@@ -305,12 +368,18 @@ def get_att_gwp_contributions(sys, applied):
     add("Electricity: cooling tower and CW pumps", cw_kg_yr * _cooling_water_kWh_per_kg(), "kWh",
         f["electricity"], "kg CO2e/kWh", sys.get_net_heat_utility_impact("cooling_water", KEY),
         "BioSTEAM CoolingTower correlation x electricity factor")
+    chilled_duty = -sum(hu.duty for hu in sys.heat_utilities if hu.agent.ID == "chilled_water")
+    if chilled_duty:
+        chilled_kWh = chilled_duty * hours / (3600.0 * inv._LCA["chilled_water_COP"])
+        add("Electricity: chilled-water supply", chilled_kWh, "kWh", f["electricity"], "kg CO2e/kWh",
+            sys.get_net_heat_utility_impact("chilled_water", KEY), "Chilled-water duty divided by assumed COP")
     add("Electricity: process units", sys.power_utility.rate * hours, "kWh", f["electricity"], "kg CO2e/kWh",
         sys.get_net_electricity_impact(KEY), _EF["electricity"]["source"])
     for item in sys.process_impact_items[KEY]:
         if item.name.startswith("Natural gas displaced"):      # folded into the natural gas lines above
             continue
-        add(item.name, item.inventory(), item.basis, item.CF, f"kg CO2e/{item.basis}", item.impact(), "")
+        source = _LCA["wastewater_oxalate_oxidation"]["basis"] if item.name == _WASTEWATER_OXALATE_CO2 else ""
+        add(item.name, item.inventory(), item.basis, item.CF, f"kg CO2e/{item.basis}", item.impact(), source)
     total_yr = sys.get_net_impact(KEY)
     rows.append(dict(item="TOTAL (System.get_net_impact)", stage="", activity_per_kg_dry=float("nan"),
                      activity_unit="", EF=float("nan"), EF_unit="", GWP_kgCO2e_per_kg_dry=total_yr / dry_yr,
@@ -362,10 +431,9 @@ def get_att_gwp_by_stage(contributions):
         stages.setdefault(r["stage"], [0.0, 0.0])
         stages[r["stage"]][0] += r["GWP_kgCO2e_per_kg_dry"]
         stages[r["stage"]][1] += r["GWP_kgCO2e_per_kg_H2"]
+    stages.setdefault("Direct process emissions (fossil)", [0.0, 0.0])
     rows = [dict(stage=k, GWP_kgCO2e_per_kg_dry=v[0], GWP_kgCO2e_per_kg_H2=v[1],
                  share=v[0] / total["GWP_kgCO2e_per_kg_dry"]) for k, v in stages.items()]
-    rows.append(dict(stage="Direct process emissions (fossil)", GWP_kgCO2e_per_kg_dry=0.0,
-                     GWP_kgCO2e_per_kg_H2=0.0, share=0.0))
     return rows
 
 
@@ -374,8 +442,8 @@ def get_att_gwp_by_unit(sys, applied):
     f = applied["factors"]
     hours, dry_yr, h2_yr = _basis(sys)
     s = inv._streams(sys)
-    cf = {agent: bst.HeatUtility.get_CF(agent, KEY) for agent in
-          ("natural_gas", "low_pressure_steam", "cooling_water")}
+    cf = {hu.agent.ID: bst.HeatUtility.get_CF(hu.agent.ID, KEY)
+          for hu in sys.heat_utilities if hu.agent is not None}
     totals = {}
     for unit in sys.units:
         g = unit.power_utility.rate * f["electricity"]
@@ -386,11 +454,15 @@ def get_att_gwp_by_unit(sys, applied):
             g += hu.duty * value if basis == "kJ" else hu.flow * hu.agent.MW * value
         totals[unit.ID] = g * hours
     totals["M1"] += s["fresh_naoh_solid"].get_impact(KEY) * hours
-    if "leachate_naoh" in s:
-        totals["LC1"] += s["leachate_naoh"].get_impact(KEY) * hours
+    if "fresh_hcl" in s:
+        totals["LC1"] += sum(s[ID].get_impact(KEY) for ID in ("fresh_hcl", "leach_water")) * hours
+        totals["LC2"] += s["fresh_oxalic_acid"].get_impact(KEY) * hours
+        totals["RO1C"] += s["roaster_capture_lime"].get_impact(KEY) * hours
     totals["C1"] += s["lime"].get_impact(KEY) * hours
     totals["D1"] += s["dissolution_water"].get_impact(KEY) * hours
     items = {item.name: item.impact() for item in sys.process_impact_items[KEY]}
+    if _RO1_FOSSIL_CO2 in items:
+        totals["RO1C"] += items.pop(_RO1_FOSSIL_CO2)
     totals["Waste management (off-flowsheet)"] = sum(items.values())
     total_yr = sys.get_net_impact(KEY)
     return [dict(unit=k, GWP_kgCO2e_per_kg_dry=v / dry_yr, GWP_kgCO2e_per_kg_H2=v / h2_yr,
@@ -414,6 +486,7 @@ def get_att_gwp_summary(sys, applied):
     credit = get_att_avoided_emission(sys)
     carbon = {r["stream"]: r["kg_C_per_kg_dry"] for r in inv.get_att_carbon_fate(sys)}
     ch4_reported = float(U2.reported_gas_yield_mmol_per_g_daf["CH4"]) * daf * 16.04246 / 1e3 / dry
+    roaster = inv._units(sys).get("RO1")
     rows = [
         ("GWP100 per kg H2", total_yr / h2_yr, "kg CO2e/kg H2", "functional unit; experimental H2 basis"),
         ("GWP100 per kg dry Sargassum", total_yr / dry_yr, "kg CO2e/kg dry", ""),
@@ -435,6 +508,10 @@ def get_att_gwp_summary(sys, applied):
          "PARTIAL: Sargassum collection/transport not included"),
         ("Allocation", float("nan"), "", _LCA["allocation"]),
         ("Fossil CO2, onsite natural gas combustion", ng_fuel * f["natural_gas_combustion"] / dry, "kg CO2/kg dry", ""),
+        (_RO1_FOSSIL_CO2, _ro1_fossil_co2_kgph(roaster) / dry if roaster is not None else 0.,
+         "kg CO2/kg dry", "Oxalate carbon emitted as CO2; acid supply factor applied separately"),
+        (_WASTEWATER_OXALATE_CO2, _wastewater_oxalate_co2_kgph(s["spent_leachate"]) / dry if "spent_leachate" in s else 0.,
+         "kg CO2/kg dry", _LCA["wastewater_oxalate_oxidation"]["basis"]),
         ("Biogenic CO2 in PSA off-gas", float(tail.imass["CO2"]) / dry, "kg CO2/kg dry",
          "model value; recorded, GWP not applied (biogenic)"),
         ("H2 in PSA off-gas", float(tail.imass["H2"]) / dry, "kg/kg dry",
@@ -578,7 +655,7 @@ def check_att_lca(sys, applied, contributions, utilities):
         ("Product impacts (credits) in baseline", sys.get_total_products_impact(KEY), 0.0),
         ("NG GWP = (U2 fuel + boiler fuel - tail gas offset) x (combustion + upstream)",
          sum(v for k, v in c.items() if k.startswith("Natural gas")),
-         (u["U2 natural gas: fuel input (LHV)"] + u["LP steam: boiler natural gas (LHV)"]
+         (u["Direct-fired natural gas: fuel input (LHV)"] + u["LP steam: boiler natural gas (LHV)"]
           - u["U2 natural gas displaced by PSA tail gas (offset)"]) * ng),
         ("Cooling GWP = inventory CW electricity x EF", c["Electricity: cooling tower and CW pumps"],
          cw_kWh * f["electricity"]),

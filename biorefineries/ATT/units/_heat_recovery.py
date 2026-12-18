@@ -11,6 +11,8 @@ import biosteam as bst
 import numpy as np
 from biosteam.units.design_tools import heat_transfer
 
+_TARGET_TOLERANCE_K = 1e-6  # Numerical resolution used by the temperature-approach check.
+
 
 def _bind(function, **replacements):
     """Inject local collaborators without editing/copying dependency source."""
@@ -72,6 +74,22 @@ def _synthesize(utilities, approach, minimum_duty, *_options):
     """
     cold = sorted((hu for hu in utilities if hu.duty > 0.),
                   key=lambda hu: hu.unit.outs[0].T, reverse=True)
+    # Within the same target band, reserve high-grade heat for isothermal
+    # loads such as D0. A sensible load such as C1 can also use heat below
+    # that band's approach limit. Use IDs to resolve equal priorities.
+    def tie_priority(hu):
+        hx = hu.unit
+        sensible = abs(hx.outs[0].T - hx.ins[0].T) > _TARGET_TOLERANCE_K
+        return sensible, hx.owner.ID, hx.ID
+
+    start = 0
+    while start < len(cold):
+        target_T = cold[start].unit.outs[0].T
+        end = start + 1
+        while end < len(cold) and target_T - cold[end].unit.outs[0].T <= _TARGET_TOLERANCE_K:
+            end += 1
+        cold[start:end] = sorted(cold[start:end], key=tie_priority)
+        start = end
     hot = sorted((hu for hu in utilities if hu.duty < 0.),
                  key=lambda hu: hu.unit.ins[0].T)
     originals = cold + hot
@@ -209,7 +227,7 @@ class HeatExchangerNetwork(bst.HeatExchangerNetwork):
                 cs.vle(H=hx.outs[cold].H - fraction * qc, P=cs.P)
                 gap = float(hs.T - cs.T)
                 minimum = min(minimum, gap)
-                if gap < self.T_min_app - 1e-6:
+                if gap < self.T_min_app - _TARGET_TOLERANCE_K:
                     raise RuntimeError(f'{hx.ID}: approach {gap:g} K < {self.T_min_app:g} K')
         for life in self.stream_life_cycles:
             original = self.original_heat_exchangers[life.index]

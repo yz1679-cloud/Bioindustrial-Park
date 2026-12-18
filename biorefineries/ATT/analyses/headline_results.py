@@ -24,7 +24,7 @@ def s3_energy_and_eroi(industrial=None, system=None):
     industrial = industrial or s3_run(enable_ree_recovery=True)
     dry = inventory._dry_feed_kgph(system)
     u = {r["item"]: r["per_kg_dry"] for r in inventory.get_att_purchased_utilities(system)}
-    fuel = u["U2 natural gas: fuel input (LHV)"]
+    fuel = u["Direct-fired natural gas: fuel input (LHV)"]
     boiler = u["LP steam: boiler natural gas (LHV)"]
     electric = u["Electricity: total"] * MJ_PER_KWH
     avoided = industrial["used_average_kW"] * MJ_PER_KWH / dry / float(inventory._LCA["steam_boiler_efficiency"])

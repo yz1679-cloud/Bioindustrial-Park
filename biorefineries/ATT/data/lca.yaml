@@ -132,14 +132,26 @@ lca:
 
   # Alkaline purge neutralization (no flowsheet change).
   neutralization:
-    streams: [liquor_purge, f2_wash_liquor]
+    streams: [liquor_purge, f2_wash_liquor, cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
     reagent: H2SO4
     endpoint: "pH ~8.3: OH- -> H2O and CO3-- -> HCO3- (1 H+ each); no CO2 released"
-    H_plus_per_mol: {NaOH: 1, Na2CO3: 1}
+    H_plus_per_mol: {NaOH: 1, Na2CO3: 1, CaOH2: 2}
+
+  acidic_leachate_neutralization:
+    stream: spent_leachate
+    reagent: NaOH
+    acid_equivalents: {HCl: 1, OxalicAcid: 2}
+    basis: "Off-site screening inventory to neutralize free HCl and both oxalic acid protons. Apply the existing NaOH supply factor per kg active NaOH once, independently of the operating-energy wastewater factor. Exclude carrier water from the incoming brine volume and use the existing solution inventory convention."
+
+  wastewater_oxalate_oxidation:
+    carbon_to_co2_fraction: 1.0
+    basis: "Screening assumption of complete oxidation of residual fossil oxalate in spent leachate to CO2 during off-site treatment. Apply to oxalate carbon in the discharged liquid, separately from the wastewater operating-energy factor and from oxalate sent to RO1."
 
   waste_management:
-    wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor]
-    landfill_streams: [att_char, caco3_cake, scrubber_cake, salt_cake]
+    wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor, spent_leachate,
+                         cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
+    landfill_streams: [att_char, caco3_cake, scrubber_cake, salt_cake, roaster_capture_residue]
+    landfill_streams_without_storage_credit: [roaster_capture_residue]
 
   coproduct:
     # TODO (user, 2026-11-04): kept on purpose for a possible CaCO3 substitution credit (avoided CaCO3 production for the
@@ -251,11 +263,9 @@ lca:
   stream_factors:
     att_sargassum_feed: "No factor (zero burden): waste biomass, collection and transport not included (boundary above); the biogenic carbon it carries is handled by the carbon storage credit."
     dryer_air: "Ambient air, no factor."
-    scrubber_dryer_air: "Ambient air, no factor."
     caco3_dryer_air: "Ambient air, no factor."
     roaster_air: "Ambient air, no factor."
     dryer_backup_fuel: "Zero flow in the baseline; no factor."
-    scrubber_dryer_backup_fuel: "Zero flow in the baseline; no factor."
     caco3_dryer_backup_fuel: "Zero flow in the baseline; no factor."
     u3_tail_gas: "Zero without a PSA; with a PSA the natural gas it displaces is credited (process impact)."
     fresh_naoh_solid: "Historical ID: 50 wt% aqueous NaOH. emission_factors.NaOH applied to contained NaOH mass."
@@ -264,9 +274,7 @@ lca:
     dissolution_water: "emission_factors.water_supply (Zib et al. 2021)."
     f1_wash_water: "emission_factors.water_supply (Zib et al. 2021); zero flow in the baseline."
     f2_wash_water: "emission_factors.water_supply (Zib et al. 2021); zero flow in the baseline."
-    scrubber_makeup_water: "emission_factors.water_supply (Zib et al. 2021)."
-    leach_water: "OPEN GAP: no factor (counts as 0); zero flow in the baseline because condensate is used."
-    leachate_naoh: "50 wt% aqueous NaOH supplied to LC1; emission_factors.NaOH applied to contained NaOH mass."
+    leach_water: "emission_factors.water_supply on fresh dilution makeup after condensate."
     fresh_hcl: "GREET-derived 31 wt% solution factor, emission_factors.HCl_31; applied on contained HCl / 0.31."
     fresh_oxalic_acid: "Provisional industrial LCA proxy, emission_factors.oxalic_acid; product hydrate basis unverified; former baseline 0 via factor override."
     h2_product: "Functional unit (1 kg H2); the product gas also holds CH4, CO and CO2, which are not credited."
@@ -280,11 +288,13 @@ lca:
     salt_cake: "emission_factors.inert_landfill (0, user decision 2026-10-17) and the stored-carbon credit; its carbon is small."
     dryer_exhaust: "Air and water vapor: no factor. The dryers are steam heated, so their fuel is counted through the boiler natural gas."
     dryer_emissions: "Zero flow in the baseline; no factor."
-    scrubber_dryer_exhaust: "As dryer_exhaust."
-    scrubber_dryer_emissions: "Zero flow in the baseline; no factor."
     caco3_dryer_exhaust: "As dryer_exhaust."
     caco3_dryer_emissions: "Zero flow in the baseline; no factor."
-    roaster_exhaust: "No factor: the roaster fuel is the char and the oxalic acid (biogenic CO2 is not counted)."
+    spent_leachate: "Separate off-site treatment. Count incoming brine treatment energy, stoichiometric NaOH, and oxidation of the residual fossil oxalate. Salinity removal and treatment residues require site data."
+    roaster_exhaust: "Internal gas to the dedicated RO1 contactor; count fossil CO2 at the vent and through the carbonate fate assumption."
+    roaster_capture_lime: "Active Ca(OH)2 follows the scenario lime factor; zero for waste lime."
+    roaster_capture_vent: "Residual fossil CO2 from the roaster is counted at the vent."
+    roaster_capture_residue: "Off-site disposal. Count all newly carbonated fossil CO2 conservatively as eventual release until permanence is established. Exclude incoming lime carbonate."
     leach_co2: "Biogenic CO2 of the REE leach: not counted (as all biogenic CO2)."
     att_residue_untracked: "OPEN GAP: no factor, counted as 0 (user decision 2026-11-04, kept as a documented gap). The lumped residual carbon of U2 has no sink in the model; if burned or degraded it would emit biogenic CO2 or CH4 (data-gap table)."
 

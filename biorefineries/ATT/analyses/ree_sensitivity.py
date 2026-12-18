@@ -12,10 +12,9 @@ ree_sensitivity.py
 Sensitivity of ATT S1 and S2 (Mode A, all WHR) to the REO grade of the roasted REE product. The collaborators' case of a
 seaweed soaked in a concentrated REE solution gives a 98 wt % REO product (tea.yaml ree_grade_sensitivity).
 
-Only the grade changes: the REO mass of the product follows ``overall_recovery`` of the dry presscake TREE inventory
-(att.yaml downstream.ree_recovery) and the mineral filler that dilutes it shrinks, so the roaster, the oxalate filter and the
-mass sent to the roaster get smaller. A larger REE loading of the seaweed (more REO per kg of char) is NOT modeled. The product
-is sold on its REO content, so the REO price is swept as well: a 98 % product may sell above the mixed concentrate.
+The requested grade caps calcium co-precipitation. The available reagents and
+entrained salts determine the actual product grade. REO mass follows the
+existing presscake TREE recovery and sales use the price of contained REO.
 
 Outputs: biorefineries/ATT/results/tables/att_ree_grade_sensitivity.csv (root: paths.results_root)
 
@@ -81,7 +80,7 @@ def _tea_rows(system, price):
 
 def get_att_ree_grade_sensitivity(grades=None, prices=None):
     """
-    One row per (REO grade, REO price): the product (kg/h, REO, mineral filler), the LC1, LC2 and RO1 installed costs, and S1 and S2
+    One row per (requested REO grade, REO price): actual product flow and grade, LC1, LC2 and RO1 installed costs, and S1 and S2
     (Mode A, all WHR) MSP, GWP and FCI. ``grades`` [REO wt fraction] and ``prices`` [USD/kg REO] default to tea.yaml
     ree_grade_sensitivity (the price list always starts with the baseline price). The first rows are the process without REE recovery.
     """
@@ -93,7 +92,8 @@ def get_att_ree_grade_sensitivity(grades=None, prices=None):
 
     off = scen.create(scen.ATT_S2, ree_recovery=False)
     s1, s2 = _tea_rows(off, base_price)
-    rows.append(dict(REE_recovery=False, REO_grade=None, REO_price_usd_per_kg=None, product_kgph=0.0, REO_kgph=0.0, filler_kgph=0.0,
+    rows.append(dict(REE_recovery=False, REO_grade=None, REO_price_usd_per_kg=None, actual_REO_grade=None,
+                     product_kgph=0.0, REO_kgph=0.0, filler_kgph=0.0, CaO_kgph=0.0,
                      LC1_MUSD=0.0, LC2_MUSD=0.0, RO1_MUSD=0.0,
                      S1_MSP=s1["MSP_USD_per_kg_H2"], S1_GWP=s1["GWP_kgCO2e_per_kg_H2"], S1_FCI_MUSD=s1["FCI_USD"] / 1e6,
                      S2_MSP=s2["MSP_USD_per_kg_H2"], S2_GWP=s2["GWP_kgCO2e_per_kg_H2"], S2_FCI_MUSD=s2["FCI_USD"] / 1e6))
@@ -101,7 +101,9 @@ def get_att_ree_grade_sensitivity(grades=None, prices=None):
         system = scen.create(scen.ATT_S2, ree_grade=grade)
         st, u = inv._streams(system), inv._units(system)
         product = st["ree_product"]
+        actual_grade = float(product.imass["REO"] / product.F_mass) if product.F_mass else 0.0
         physical = dict(REE_recovery=True, REO_grade=float(grade), product_kgph=float(product.F_mass), REO_kgph=float(product.imass["REO"]),
+                        actual_REO_grade=actual_grade, CaO_kgph=float(product.imass["CaO"]),
                         filler_kgph=float(product.imass["Ash"]), LC1_MUSD=u["LC1"].installed_cost / 1e6,
                         LC2_MUSD=u["LC2"].installed_cost / 1e6, RO1_MUSD=u["RO1"].installed_cost / 1e6)
         for price in prices:
@@ -125,7 +127,9 @@ def get_att_ree_loading_sensitivity(loadings=(5.0, 20.0, 50.0), grade=0.98, pric
         system = scen.create(scen.ATT_S2, ree_grade=grade, ree_params=concentrated_soak_params(loading))
         st, u = inv._streams(system), inv._units(system)
         product, cake = st["ree_product"], u["LC1"].ins[0]
+        actual_grade = float(product.imass["REO"] / product.F_mass) if product.F_mass else 0.0
         physical = dict(loading_mg_TREE_per_g=float(loading), REO_grade=float(grade), char_REO_kgph=float(cake.imass["REO"]),
+                        actual_REO_grade=actual_grade, CaO_kgph=float(product.imass["CaO"]),
                         product_kgph=float(product.F_mass), REO_kgph=float(product.imass["REO"]), filler_kgph=float(product.imass["Ash"]),
                         HCl31_kgph=float(st["fresh_hcl"].F_mass), oxalic_kgph=float(st["fresh_oxalic_acid"].F_mass),
                         oxalate_ceiling=float(u["LC2"]._stoich_ceiling), LC1_MUSD=u["LC1"].installed_cost / 1e6,

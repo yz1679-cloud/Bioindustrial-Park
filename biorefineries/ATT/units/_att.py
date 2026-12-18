@@ -6,10 +6,11 @@
 # github.com/BioSTEAMDevelopmentGroup/biosteam/blob/master/LICENSE.txt
 # for license details.
 
-from math import ceil, exp, log, pi
+from math import ceil, exp, log, log10, pi
 
 import biosteam as bst
 import thermosteam as tmo
+from scipy.optimize import brentq
 from biosteam.units.design_tools import PressureVessel
 from biosteam.units.design_tools.specification_factors import pressure_vessel_material_factors
 from biosteam.units.design_tools.vacuum import compute_vacuum_system_power_and_cost
@@ -40,6 +41,9 @@ _ATT_DOWNSTREAM = _ATT_DATA["downstream"]
 _EQUIPMENT = _ATT_DATA["inventory"]["equipment_sizing"]   # sizing of equipment BioSTEAM has no unit model for
 _NAOH_HEAT_OF_SOLUTION_kJ_per_kg = float(_ATT_DOWNSTREAM["naoh_heat_of_solution_kJ_per_kg"])
 _FRESH_NAOH_MASS_FRACTION = float(_ATT_DATA["feed_preparation"]["fresh_naoh_wt_frac"])
+_HCL_AQUEOUS_HF = -167160.0  # J/mol, dilute aqueous 25 C reference
+_CACL2_AQUEOUS_HF = -877100.0
+_CACL2_SOLID_HF = -795800.0
 
 _SARGASSUM_ASH_IDS = (
     "Ash",
@@ -62,12 +66,15 @@ _SARGASSUM_DRY_IDS = _SARGASSUM_ASH_IDS + (
 )
 
 
-def _set_lime_stream(stream, ca_oh2_kmolph):
+def _set_lime_stream(stream, ca_oh2_kmolph, prepare=None):
     """
     Fill ``stream`` with the lime that carries ``ca_oh2_kmolph`` of Ca(OH)2: the waste carbide lime paste of
     att.yaml downstream.waste_lime (Ca(OH)2 with CaCO3 and inert mineral impurities and water) or, if that is
     disabled, pure Ca(OH)2.
     """
+    if prepare is not None:
+        prepare(ca_oh2_kmolph)
+        return
     stream.empty()
     cfg = _ATT_DOWNSTREAM.get("waste_lime", {})
     if not cfg.get("enabled", False):
@@ -291,18 +298,16 @@ class ATTPSA(bst.Splitter):
 
 class ATTScrubber(bst.Unit, PressureVessel):
     """
-    Isothermal hot gas-solid carbonation bed, retaining the SCRUB ID.
+    Adiabatic hot gas-solid carbonation bed, retaining the SCRUB ID.
 
     The existing net reaction Ca(OH)2 + CO2 -> CaCO3 + H2O and fixed
-    conversion are engineering assumptions at 500 C, not an experimentally
-    validated high-temperature mechanism. No decomposition or kinetics are
-    added. As-received lime water and reaction water leave as vapor with
+    conversion at the calculated temperature are engineering assumptions
+    pending experimental validation. As-received lime water and reaction water leave as vapor with
     the incoming hot-gas moisture. F3 subsequently separates the dry solids.
-    Heat is the complete Hnet difference, including formation, sensible and
-    phase-change enthalpy once. A near-isothermal H2 caloric carrier makes
-    this duty available to the existing HXN without flashing solid material.
+    The common gas and solids temperature follows the full enthalpy balance,
+    including formation, sensible and phase-change enthalpy once.
 
-    Costing is a vertical hot-alloy vessel and an auxiliary furnace/cooler.
+    Costing is a vertical hot-alloy vessel.
     The former 0.5 h contact time is transferred to solids holdup; density,
     fill and aspect ratio use the existing U2 vessel engineering basis.
     Bed internals, elevated-temperature stress and pressure drop are unknown.
@@ -310,27 +315,25 @@ class ATTScrubber(bst.Unit, PressureVessel):
     _N_ins = 2
     _N_outs = 1
     _F_BM_default = PressureVessel._F_BM_default
-    _units = dict(PressureVessel._units, **{"Net heat duty": "kJ/hr", "Bed volume": "m3"})
+    _units = dict(PressureVessel._units, **{"Net heat duty": "kJ/hr", "Enthalpy residual": "kJ/hr",
+                                          "Outlet temperature": "K", "Bed volume": "m3"})
 
-    def _init(self, T=773.15, co2_capture=0.99, lime_excess=1.1, tau_h=0.5,
-              carrier_span_K=1.0):
-        self.T = float(T)
+    def _init(self, co2_capture=0.99, lime_excess=1.1, tau_h=0.5, prepare_lime=None,
+              extra_lime_solids=()):
         self.co2_capture = float(co2_capture)
         self.lime_excess = float(lime_excess)
         self.tau_h = float(tau_h)
-        self.carrier_span_K = float(carrier_span_K)
+        self.prepare_lime = prepare_lime
+        self.extra_lime_solids = extra_lime_solids
         self.vessel_type, self.vessel_material = "Vertical", "Stainless steel 316"
         self.F_M["Vertical pressure vessel"] = pressure_vessel_material_factors[_EQUIPMENT["U2_vessel"]["material"]]
-        efficiency = 1.0/(1.0+float(_ATT_DOWNSTREAM["heat_loss_fraction"]))
-        self.heating_efficiency = efficiency
-        _att_add_proxy_exchanger(self, "thermal", efficiency=efficiency)
 
     def _run(self):
         gas, lime = self.ins
         mixture = self.outs[0]
         n_co2 = float(gas.imol["CO2"])
         captured = self.co2_capture * n_co2
-        _set_lime_stream(lime, self.lime_excess * captured)
+        _set_lime_stream(lime, self.lime_excess * captured, self.prepare_lime)
         mixture.copy_like(gas)
         mixture.phases = ("g", "s")
         mixture.imol["g", "CO2"] = n_co2-captured
@@ -338,29 +341,39 @@ class ATTScrubber(bst.Unit, PressureVessel):
         mixture.imol["s", "CaCO3"] = float(lime.imol["CaCO3"])+captured
         mixture.imol["s", "CaOH2"] = float(lime.imol["CaOH2"])-captured
         mixture.imol["s", "LimeInerts"] = float(lime.imol["LimeInerts"])
-        mixture.T, mixture.P = self.T, gas.P
+        for ID in self.extra_lime_solids:
+            mixture.imol["s", ID] = lime.imol[ID]
+        mixture.T, mixture.P = gas.T, gas.P
+        # ThermoSTEAM solves temperature at fixed phase flows and pressure.
+        # Check the assumed vapor phase before passing it to the dry separator.
+        mixture.Hnet = gas.Hnet + lime.Hnet
+        vapor_water = mixture.imol['g', 'Water']
+        if vapor_water:
+            water = mixture.chemicals.Water
+            partial_pressure = mixture.P * vapor_water / mixture['g'].F_mol
+            if mixture.T < water.Tc and partial_pressure > water.Psat(mixture.T):
+                raise ValueError('Adiabatic SCRUB outlet would condense water. F3 requires dry solids.')
 
     def _design(self):
         mixture = self.outs[0]
-        duty = float(mixture.Hnet-sum(s.Hnet for s in self.ins))
-        self.design_results["Net heat duty"] = duty
-        # Informational decomposition only. Utilities charge the net duty
-        # above; none of these terms is added a second time.
+        self.design_results["Net heat duty"] = 0.
+        self.design_results["Enthalpy residual"] = float(mixture.Hnet-sum(s.Hnet for s in self.ins))
+        T = self.design_results["Outlet temperature"] = mixture.T
+        # Diagnostic decomposition of the adiabatic balance.
         gas, lime = self.ins
         hot_gas = gas.copy()
-        hot_gas.T = self.T
-        hot_lime = bst.MultiStream(None, phases=('g', 's'), T=self.T, P=gas.P)
-        for ID in ('CaOH2', 'CaCO3', 'LimeInerts'):
+        hot_gas.T = T
+        hot_lime = bst.MultiStream(None, phases=('g', 's'), T=T, P=gas.P)
+        for ID in ('CaOH2', 'CaCO3', 'LimeInerts', *self.extra_lime_solids):
             hot_lime.imol['s', ID] = lime.imol[ID]
         hot_lime.imol['g', 'Water'] = lime.imol['Water']
-        hot_lime.T = self.T
         liquid = bst.Stream(None, Water=float(lime.imol['Water']), T=lime.T, phase='l')
         boiling_liquid = liquid.copy()
         boiling_liquid.T = 373.15
         saturated_vapor = boiling_liquid.copy()
         saturated_vapor.phase = 'g'
         hot_vapor = saturated_vapor.copy()
-        hot_vapor.T = self.T
+        hot_vapor.T = T
         parts = {
             'Lime liquid water sensible heat': boiling_liquid.H-liquid.H,
             'Lime water vaporization heat': saturated_vapor.H-boiling_liquid.H,
@@ -372,14 +385,6 @@ class ATTScrubber(bst.Unit, PressureVessel):
         for name, value in parts.items():
             self.design_results[name] = float(value)
             self._units[name] = 'kJ/hr'
-        if abs(duty) > 1e-9:
-            self.hxn_thermal.heat_transfer_efficiency = self.heating_efficiency if duty > 0. else None
-            # Numerical 1 K carrier span, conservatively above the bed for a
-            # sink and below it for a source. It is not a reaction-temperature
-            # range or a separately charged heating/vaporization duty.
-            _att_proxy_exchanger(self, "thermal", duty, self.T,
-                self.T+(self.carrier_span_K if duty > 0. else -self.carrier_span_K),
-                carrier_ID="H2")
         cfg = _EQUIPMENT["U2_vessel"]
         solids_mass = float(mixture['s'].F_mass)
         volume = solids_mass/cfg["density_kg_per_m3"]*self.tau_h/cfg["fill_fraction"]
@@ -540,12 +545,46 @@ class ATTSaltCrystallizer(bst.Unit):
         self.separator.simulate()
 
 
+def ree_thermo(thermo):
+    """Add downstream REE chemicals while keeping the existing ATT species."""
+    water, reo, co2 = (thermo.chemicals[i] for i in ("Water", "REO", "CO2"))
+    cao = bst.Chemical("CaO", phase="s")
+    cao.copy_models_from(water, ["mu"])
+    # Use the aqueous standard enthalpy of the dissociated CaCl2 pair.
+    cacl2 = bst.Chemical("CaCl2", search_ID="CalciumChloride", Hf=_CACL2_AQUEOUS_HF)
+    cacl2.V.l.add_model(tmo.functional.rho_to_V(1e5, cacl2.MW), top_priority=True)
+    # OECD/NEA Chemical Thermodynamics, Vol. 9, Table VI-16.
+    calcium_oxalate = bst.Chemical("CalciumOxalateMonohydrate", search_db=False,
+                                  phase="s", formula="CaC2O5H2", Hf=-1681000.0, default=True)
+    calcium_oxalate.Cn.add_model(153.0, top_priority=True)
+    calcium_oxalate.V.add_model(tmo.functional.rho_to_V(2200.0, calcium_oxalate.MW), top_priority=True)
+    # Anhydrous Nd salt proxy. Table 7, air, 5 K/min (arXiv:1402.3046)
+    # gives -155.7 kJ/mol after dehydration. Use the existing REO reference.
+    ree_oxalate = bst.Chemical("REEOxalate", search_db=False, phase="s", formula="Nd2C6O12",
+                              MW=reo.MW + 3.0 * (thermo.chemicals.OxalicAcid.MW - water.MW),
+                              Hf=reo.Hf + 6.0 * co2.Hf + 155700.0, default=True)
+    ree_oxalate.copy_models_from(reo, ["Cn", "V"])
+    # Aqueous Nd3+ and Cl- reference, offset by the Nd2O3 formation
+    # enthalpy so it is consistent with the existing zero-Hf REO proxy.
+    hcl = thermo.chemicals.HCl
+    ree_chloride = bst.Chemical("REEChloride", search_db=False, phase="l", formula="Nd2Cl6",
+                               MW=reo.MW + 6.0 * hcl.MW - 3.0 * water.MW,
+                               Hf=2.0 * -695000.0 + 6.0 * _HCL_AQUEOUS_HF + 1801212.0,
+                               default=True)
+    ree_chloride.copy_models_from(cacl2, ["Cn", "V"])
+    return thermo.extended((cao, cacl2, calcium_oxalate, ree_oxalate, ree_chloride))
+
+
 class _ATTReeTank(bst.MixTank, isabstract=True):
     """Common stirred-tank design for the isothermal REE slurry stages."""
 
     _ins_size_is_fixed = True
-    _DISSOLVED = ("Water", "Na2CO3", "NaOH", "NaCl", "KCl")
-    _SALTS = ("NaCl", "KCl", "Na2CO3", "NaOH")
+    _DISSOLVED = ("Water", "Na2CO3", "NaOH", "NaCl", "KCl", "CaCl2", "HCl", "OxalicAcid", "REEChloride", "K2SO4")
+
+    @property
+    def dissolved_IDs(self):
+        return tuple(ID for ID in self._DISSOLVED if ID in self.chemicals)
+    _water_bypass = None
 
     @bst.MixTank.vessel_material.setter
     def vessel_material(self, material):
@@ -578,21 +617,27 @@ class _ATTReeTank(bst.MixTank, isabstract=True):
         feed.empty()
         feed.phase = "l"
         feed.T, feed.P = self.ins[0].T, self.ins[0].P
-        for ID in self._DISSOLVED:
+        for ID in self.dissolved_IDs:
             feed.imass[ID] = sum(float(s.imass[ID]) for s in liquor_feeds)
         feed.imass["Ash"] = solids_kgph
         aux.simulate()
 
     def _design(self):
         # Use the full slurry volume before cake allocation and exclude vented CO2.
-        slurry_flow = sum(s.F_vol for s in self.outs if s.phase == "l")
+        slurry_flow = sum(s.F_vol for i, s in enumerate(self.outs) if s.phase == "l" and i != self._water_bypass)
         self.design_results["Residence time"] = self.tau
         self.design_results["Total volume"] = self.tau * slurry_flow / self.V_wf
         # Auxiliaries handle the combined flow of all parallel tanks.
         for name in self.auxiliary_unit_names:
             self.parallel[name] = 1
         duty = float(sum(s.Hnet for s in self.outs) - sum(s.Hnet for s in self.ins))
-        duty -= getattr(self, "_aqueous_makeup_enthalpy_correction_kJph", 0.0)
+        # Use the aqueous reference for HCl at both stages. Treat the
+        # dissolved fraction of the lumped Ash with the CaO reference.
+        net_hcl = sum(s.imol["HCl"] for s in self.outs) - sum(s.imol["HCl"] for s in self.ins)
+        correction = net_hcl * (_HCL_AQUEOUS_HF - self.chemicals.HCl.Hf)
+        correction -= getattr(self, "calcium_dissolved_kmolph", 0.0) * self.chemicals.CaO.Hf
+        self.enthalpy_reference_correction_kJph = correction
+        duty += correction
         T = self.ins[0].T
         if duty < 0.0:
             _att_proxy_exchanger(self, "cooler", duty, T + 10.0, T, hxn_ok=True)
@@ -601,212 +646,241 @@ class _ATTReeTank(bst.MixTank, isabstract=True):
 
 
 class ATTReeLeach(_ATTReeTank):
-    """Leach washed ATT char with HCl and vent CO2 from carbonate neutralization.
+    """Leach ATT insoluble ash and filter the solids before LC2."""
 
-    Fresh 31 wt % HCl follows the configured lab dose plus carbonate compensation.
-    Cake alkalinity and then fresh NaOH consume the remaining HCl. The neutralized
-    slurry carries the char and the shared leach/oxalate water pool to LC2.
-    """
+    line = "HCl leaching and filtration"
+    _N_ins = 4
+    _N_outs = 4
+    _water_bypass = 2
+    hcl_mass_fraction = 0.31
 
-    line = "HCl leaching tank"
-    _N_ins = 5
-    _N_outs = 2
-
-    def _init(self, oxalate_water_demand, hcl_mol_per_kg_char, leach_liquor_kg_per_kg_char,
-              cake_moisture_wt_frac, leach_tau_h, REO_per_TREE, REE_molar_mass,
-              scale_reagents_with_REE, hcl_mol_per_mol_REE, reagent_excess):
+    def _init(self, sargassum_feed, calcium_wt_frac, overall_recovery, oxalate_water_demand,
+              hcl_mol_per_kg_char, leach_liquor_kg_per_kg_char, cake_moisture_wt_frac,
+              leach_tau_h, REO_per_TREE, REE_molar_mass, scale_reagents_with_REE,
+              hcl_mol_per_mol_REE, reagent_excess):
         super()._init(leach_tau_h, "leach_filter", cake_moisture_wt_frac)
+        self.sargassum_feed = sargassum_feed
+        self.calcium_wt_frac = calcium_wt_frac
+        self.overall_recovery = overall_recovery
         self._oxalate_water_demand = oxalate_water_demand
-        self.hcl_mol_per_kg_char = float(hcl_mol_per_kg_char)
-        self.leach_liquor_kg_per_kg_char = float(leach_liquor_kg_per_kg_char)
-        self.REO_per_TREE = float(REO_per_TREE)
-        self.REE_molar_mass = float(REE_molar_mass)
-        self.scale_reagents_with_REE = bool(scale_reagents_with_REE)
-        self.hcl_mol_per_mol_REE = float(hcl_mol_per_mol_REE)
-        self.reagent_excess = float(reagent_excess)
-        self._hcl_mass_fraction = 0.31
+        self.hcl_mol_per_kg_char = hcl_mol_per_kg_char
+        self.leach_liquor_kg_per_kg_char = leach_liquor_kg_per_kg_char
+        self.REO_per_TREE = REO_per_TREE
+        self.REE_molar_mass = REE_molar_mass
+        self.scale_reagents_with_REE = scale_reagents_with_REE
+        self.hcl_mol_per_mol_REE = hcl_mol_per_mol_REE
+        self.reagent_excess = reagent_excess
 
-    def _hcl_doses(self, cake, solids_kgph):
-        hcl_experimental_kmol = self.hcl_mol_per_kg_char * solids_kgph / 1e3
-        hcl_leach_kmol = hcl_experimental_kmol
+    def _hcl_dose(self, cake, solids_kgph):
+        dose = self.hcl_mol_per_kg_char * solids_kgph / 1e3
         if self.scale_reagents_with_REE:
-            n_ree_char = float(cake.imass["REO"]) / self.REO_per_TREE / self.REE_molar_mass
-            hcl_leach_kmol = max(hcl_leach_kmol, self.hcl_mol_per_mol_REE * n_ree_char * self.reagent_excess)
-        return hcl_experimental_kmol, hcl_leach_kmol, 2.0 * float(cake.imol["Na2CO3"])
+            ree = float(cake.imass["REO"]) / self.REO_per_TREE / self.REE_molar_mass
+            dose = max(dose, self.hcl_mol_per_mol_REE * ree * self.reagent_excess)
+        return dose
 
     def water_demand_kgph(self):
-        """Clean dilution-water demand after HCl and NaOH solution water."""
+        """Dilution of the commercial acid and preparation of oxalate solution."""
         cake = self.ins[0]
         solids_kgph = sum(self._solids(cake).values())
-        _, hcl_leach, hcl_carbonate = self._hcl_doses(cake, solids_kgph)
-        hcl_solution = (hcl_leach + hcl_carbonate) * cake.chemicals["HCl"].MW / self._hcl_mass_fraction
-        fresh_naoh_kmolph = max(hcl_leach + hcl_carbonate
-                               - 2.0 * float(cake.imol["Na2CO3"])
-                               - float(cake.imol["NaOH"]), 0.0)
-        naoh_solution_water = fresh_naoh_kmolph * cake.chemicals["NaOH"].MW * (1.0 / _FRESH_NAOH_MASS_FRACTION - 1.0)
-        return max(max(self.leach_liquor_kg_per_kg_char * solids_kgph - hcl_solution, 0.0)
-                   + self._oxalate_water_demand(cake, solids_kgph) - naoh_solution_water, 0.0)
+        solution = self._hcl_dose(cake, solids_kgph) * cake.chemicals.HCl.MW / self.hcl_mass_fraction
+        return (max(self.leach_liquor_kg_per_kg_char * solids_kgph - solution, 0.0)
+                + self._oxalate_water_demand(cake, solids_kgph))
 
     def _run(self):
-        cake, hcl, water, fresh_naoh, condensate = self.ins
-        slurry, co2 = self.outs
-        solids = self._solids(cake)
-        doses = self._hcl_doses(cake, sum(solids.values()))
-        self._hcl_experimental_kmolph, self._hcl_leach_kmolph, self._hcl_carbonate_neutralization_kmolph = doses
-        hcl_kmol = sum(doses[1:])
+        cake, hcl, makeup, condensate = self.ins
+        filtrate, co2, oxalate_water, residue = self.outs
+        solids_kgph = sum(self._solids(cake).values())
+        dose = self._hcl_dose(cake, solids_kgph)
         hcl.empty()
-        hcl.phase = "l"
-        hcl.imol["HCl"] = hcl_kmol
-        hcl.imass["Water"] = float(hcl.imass["HCl"]) * (1.0 / self._hcl_mass_fraction - 1.0)
-        water.empty()
-        water.phase = "l"
-        makeup = self.water_demand_kgph() - float(condensate.imass["Water"])
-        water.imass["Water"] = makeup if makeup > 1e-6 else 0.0                       # fresh makeup only, no roundoff dust
-        # dissolved pool of the leach slurry (cake liquor + reagent water)
-        pool = {ID: float(cake.imass[ID]) for ID in self._DISSOLVED}
-        pool["Water"] += float(hcl.imass["Water"]) + float(water.imass["Water"]) + float(condensate.imass["Water"])
-        # neutralization of the HCl: Na2CO3 + 2 HCl -> 2 NaCl + H2O + CO2, NaOH + HCl -> NaCl + H2O, then fresh NaOH
-        mw = {ID: cake.chemicals[ID].MW for ID in ("Na2CO3", "NaOH", "NaCl", "Water")}
-        n_na2co3, n_naoh = pool["Na2CO3"] / mw["Na2CO3"], pool["NaOH"] / mw["NaOH"]
-        by_carbonate = min(n_na2co3, hcl_kmol / 2.0)
-        left = hcl_kmol - 2.0 * by_carbonate
-        by_naoh = min(n_naoh, left)
-        left -= by_naoh
-        fresh_naoh.empty()
-        fresh_naoh.phase = "l"
-        fresh_naoh.imol["NaOH"] = left
-        fresh_naoh.imass["Water"] = float(fresh_naoh.imass["NaOH"]) * (1.0 / _FRESH_NAOH_MASS_FRACTION - 1.0)
-        fresh_naoh.T = float(_ATT_DATA["feed_preparation"]["fresh_naoh_temperature_K"])
-        self._aqueous_makeup_enthalpy_correction_kJph = aqueous_naoh_enthalpy_correction_kJph(fresh_naoh)
-        nacl_kmol = 2.0 * by_carbonate + by_naoh + left
-        pool["Na2CO3"] -= by_carbonate * mw["Na2CO3"]
-        pool["NaOH"] -= by_naoh * mw["NaOH"]
-        pool["NaCl"] += nacl_kmol * mw["NaCl"]
-        pool["Water"] += (by_carbonate + by_naoh + left) * mw["Water"]
-        pool["Water"] += float(fresh_naoh.imass["Water"])
+        hcl.imol["HCl"] = dose
+        hcl.imass["Water"] = hcl.imass["HCl"] * (1.0 / self.hcl_mass_fraction - 1.0)
+        makeup.imass["Water"] = max(self.water_demand_kgph() - condensate.imass["Water"], 0.0)
+        oxalate_water.mix_from((makeup, condensate))
+        oxalate_water.imass["Water"] = self._oxalate_water_demand(cake, solids_kgph)
+
+        filtrate.copy_like(cake)
+        filtrate.imass["Water"] += sum(s.imass["Water"] for s in (hcl, makeup, condensate)) - oxalate_water.F_mass
+        # Na2CO3 + 2 HCl -> 2 NaCl + H2O + CO2; NaOH + HCl -> NaCl + H2O.
+        carbonate = min(float(cake.imol["Na2CO3"]), dose / 2.0)
+        hydroxide = min(float(cake.imol["NaOH"]), dose - 2.0 * carbonate)
+        acid = dose - 2.0 * carbonate - hydroxide
+        filtrate.imol["Na2CO3"] -= carbonate
+        filtrate.imol["NaOH"] -= hydroxide
+        filtrate.imol["NaCl"] += 2.0 * carbonate + hydroxide
+        filtrate.imol["Water"] += carbonate + hydroxide
+
+        # Reserve the acid for the specified recovered share of REO before
+        # allocating the balance to gangue. RE2O3 + 6 HCl -> 2 RECl3 + 3 H2O.
+        ree = self.overall_recovery * float(self.sargassum_feed.imol["REO"])
+        if ree > cake.imol["REO"] + 1e-12 or 6.0 * ree > acid + 1e-12:
+            raise ValueError(f"{self.ID}: insufficient REO or HCl for the specified TREE recovery")
+        filtrate.imol["REO"] -= ree
+        filtrate.imol["REEChloride"] = ree
+        filtrate.imol["Water"] += 3.0 * ree
+        acid = max(0.0, acid - 6.0 * ree)
+
+        # Bound the CaO-equivalent withdrawn from the lumped Ash by the
+        # raw-feed Ca assay, the actual ash mass, and the remaining acid.
+        # CaO + 2 HCl -> CaCl2 + H2O. Actual reactive Ca in the cake is unmeasured.
+        feed = self.sargassum_feed
+        dry_feed = feed.F_mass - feed.imass["Water"]
+        cao_mw = cake.chemicals.CaO.MW
+        calcium_capacity = min(self.calcium_wt_frac * dry_feed / 40.078,
+                               float(cake.imass["Ash"]) / cao_mw)
+        calcium = min(calcium_capacity, acid / 2.0)
+        self.calcium_capacity_kmolph = calcium_capacity
+        self.calcium_dissolved_kmolph = calcium
+        self.hcl_for_alkalinity_kmolph = 2.0 * carbonate + hydroxide
+        filtrate.imass["Ash"] -= calcium * cao_mw
+        filtrate.imol["CaCl2"] += calcium
+        filtrate.imol["HCl"] += acid - 2.0 * calcium
+        filtrate.imol["Water"] += calcium
+
+        residue.empty()
+        residue.phase = "l"
+        residue.T, residue.P = filtrate.T, filtrate.P
+        for ID, kgph in self._solids(filtrate).items():
+            residue.imass[ID] = kgph
+            filtrate.imass[ID] = 0.0
+
+        # TREE recovery specifies net transfer to the filtrate. Account for
+        # unrecovered REE as REO in the residue and entrain the bulk liquor.
+        bulk_liquor = tuple(ID for ID in self.dissolved_IDs if ID != "REEChloride")
+        x = self.cake_moisture_wt_frac
+        water = float(filtrate.imass["Water"])
+        liquor = sum(float(filtrate.imass[ID]) for ID in bulk_liquor)
+        water_capacity = water - x * liquor
+        share = min(x * residue.F_mass / water_capacity, 1.0) if water_capacity > 0.0 else 1.0
+        for ID in bulk_liquor:
+            residue.imass[ID] = share * filtrate.imass[ID]
+            filtrate.imass[ID] -= residue.imass[ID]
         co2.empty()
         co2.phase = "g"
-        co2.imol["CO2"] = by_carbonate
+        co2.imol["CO2"] = carbonate
         co2.T, co2.P = cake.T, cake.P
-        slurry.empty()
-        slurry.phase = "l"
-        slurry.T, slurry.P = cake.T, cake.P
-        for ID, kgph in (*solids.items(), *pool.items()):
-            slurry.imass[ID] = kgph
 
     def _design(self):
         super()._design()
-        # Keep the original leach-filter sizing basis (initial cake and liquor charge).
-        self._size_filter(self.leach_filter, sum(self._solids(self.ins[0]).values()), self.ins)
+        filtrate, _, _, residue = self.outs
+        self._size_filter(self.leach_filter, sum(self._solids(residue).values()), (filtrate, residue))
 
 
 class ATTReePrecipitation(_ATTReeTank):
-    """Dose oxalic acid and allocate precipitate, residual char and recycled liquor.
-
-    Recovery is specified on the incoming dry presscake TREE inventory.
-    Product-grade filler comes from the char's Ash. Ca and Mg remain lumped
-    in Ash, and the two cake streams entrain the specified share of liquor.
-    """
+    """Precipitate dissolved REE and calcium from the LC1 filtrate."""
 
     line = "Oxalic acid precipitation tank"
-    _N_ins = 2
-    _N_outs = 3
+    _N_ins = 3
+    _N_outs = 2
+    _units = {**_ATTReeTank._units, "Spent liquor TDS": "g/L",
+              "Spent liquor non-HCl solutes": "g/L", "Spent liquor free HCl": "mol/L"}
 
-    def _init(self, sargassum_feed, oxalic_mol_per_kg_char, oxalate_solution_kg_per_kg_char, cake_moisture_wt_frac,
-              oxalate_tau_h, overall_recovery, product_REO_wt_frac,
-              REO_per_TREE, REE_molar_mass, oxalate_per_REE, scale_reagents_with_REE, reagent_excess,
-              precipitate_wash_efficiency):
+    def _init(self, leach, oxalic_mol_per_kg_char,
+              oxalate_solution_kg_per_kg_char, cake_moisture_wt_frac, oxalate_tau_h,
+              REO_per_TREE, REE_molar_mass, oxalate_per_REE,
+              scale_reagents_with_REE, reagent_excess, precipitate_wash_efficiency,
+              requested_grade=None):
         super()._init(oxalate_tau_h, "oxalate_filter", cake_moisture_wt_frac)
-        self.sargassum_feed = sargassum_feed
-        self.oxalic_mol_per_kg_char = float(oxalic_mol_per_kg_char)
-        self.oxalate_solution_kg_per_kg_char = float(oxalate_solution_kg_per_kg_char)
-        self.overall_recovery = float(overall_recovery)
-        self.product_REO_wt_frac = float(product_REO_wt_frac)
-        self.REO_per_TREE = float(REO_per_TREE)
-        self.REE_molar_mass = float(REE_molar_mass)
-        self.oxalate_per_REE = float(oxalate_per_REE)
-        self.scale_reagents_with_REE = bool(scale_reagents_with_REE)
-        self.reagent_excess = float(reagent_excess)
-        self.precipitate_wash_efficiency = float(precipitate_wash_efficiency)
+        self.leach = leach
+        self.oxalic_mol_per_kg_char = oxalic_mol_per_kg_char
+        self.oxalate_solution_kg_per_kg_char = oxalate_solution_kg_per_kg_char
+        self.REO_per_TREE = REO_per_TREE
+        self.REE_molar_mass = REE_molar_mass
+        self.oxalate_per_REE = oxalate_per_REE
+        self.scale_reagents_with_REE = scale_reagents_with_REE
+        self.reagent_excess = reagent_excess
+        self.precipitate_wash_efficiency = precipitate_wash_efficiency
+        self.requested_grade = requested_grade
 
-    def _oxalic_kmolph(self, slurry, solids_kgph):
+    def _oxalic_kmolph(self, cake, solids_kgph):
         dose = self.oxalic_mol_per_kg_char * solids_kgph / 1e3
         if self.scale_reagents_with_REE:
-            n_ree = float(slurry.imass["REO"]) / self.REO_per_TREE / self.REE_molar_mass
-            dose = max(dose, self.oxalate_per_REE * n_ree * self.reagent_excess)
+            ree = float(cake.imass["REO"]) / self.REO_per_TREE / self.REE_molar_mass
+            dose = max(dose, self.oxalate_per_REE * ree * self.reagent_excess)
         return dose
 
-    def oxalate_water_demand_kgph(self, slurry, solids_kgph):
-        # The lab solution mass uses 1 kg/L and includes the acid solute.
-        oxalic_mass = self._oxalic_kmolph(slurry, solids_kgph) * slurry.chemicals["OxalicAcid"].MW
+    def oxalate_water_demand_kgph(self, cake, solids_kgph):
+        oxalic_mass = self._oxalic_kmolph(cake, solids_kgph) * cake.chemicals.OxalicAcid.MW
         return max(self.oxalate_solution_kg_per_kg_char * solids_kgph - oxalic_mass, 0.0)
 
     def _run(self):
-        slurry, ox = self.ins
-        roast, leachate, residue = self.outs
-        residue_solids = self._solids(slurry)
-        pool = {ID: float(slurry.imass[ID]) for ID in self._DISSOLVED}
+        filtrate, ox, oxalate_water = self.ins
+        roast, leachate = self.outs
+        chems = filtrate.chemicals
+        pool = {ID: float(filtrate.imol[ID]) for ID in self.dissolved_IDs}
+        pool["Water"] += oxalate_water.imol["Water"]
+        char_feed = self.leach.ins[0]
+        dose = self._oxalic_kmolph(char_feed, sum(self._solids(char_feed).values()))
         ox.empty()
         ox.phase = "s"
-        ox.imol["OxalicAcid"] = self._oxalic_kmolph(slurry, sum(residue_solids.values()))
-        # Validate the existing dose against the specified recovery without
-        # applying a second recovery factor.
-        reo_char = float(slurry.imass["REO"])
-        n_ree_char = reo_char / self.REO_per_TREE / self.REE_molar_mass                       # kmol REE/h in the char
-        self._stoich_ceiling = min(1.0, float(ox.imol["OxalicAcid"]) / (self.oxalate_per_REE * n_ree_char)) if n_ree_char > 0.0 else 1.0
-        reo_product = self.overall_recovery * float(self.sargassum_feed.imass["REO"])
-        if reo_product > self._stoich_ceiling * reo_char + 1e-10:
-            raise ValueError(f"{self.ID}: insufficient REO or oxalic acid for the specified TREE recovery")
-        self._reo_product = reo_product
-        # the oxalate precipitate (REO + oxalic acid + mineral filler from the char's Ash) and its liquor
-        target_kgph = reo_product / self.product_REO_wt_frac                                   # roasted product [kg/h]
-        w = self.cake_moisture_wt_frac
-        salts = 0.0
-        for _ in range(10):                                                                    # converge the entrained-salt grade adjustment
-            filler = max(target_kgph - reo_product - salts, 0.0)
-            solids_p = reo_product + filler + float(ox.imass["OxalicAcid"])
-            share_p = min(solids_p * w / (1.0 - w) / pool["Water"], 1.0)
-            salts = share_p * sum(pool[ID] for ID in self._SALTS) * (1.0 - self.precipitate_wash_efficiency)
-        ash_char = float(slurry.imass["Ash"])
-        if filler > ash_char:
-            raise ValueError(f"{self.ID}: the mineral filler of the product ({filler:.1f} kg/h) exceeds the Ash of the char ({ash_char:.1f} kg/h)")
-        residue_solids["Ash"] = ash_char - filler
-        residue_solids["REO"] = reo_char - reo_product
-        solids_r = sum(residue_solids.values())
-        share_r = min(solids_r * w / (1.0 - w) / pool["Water"], 1.0 - share_p)
-        roast.empty()
-        residue.empty()
-        leachate.empty()
-        roast.phase = residue.phase = leachate.phase = "l"
-        roast.imass["REO"], roast.imass["Ash"] = reo_product, filler
-        roast.imol["OxalicAcid"] = float(ox.imol["OxalicAcid"])
-        for ID, kgph in residue_solids.items():
-            residue.imass[ID] = kgph
-        for ID, kgph in pool.items():       # the washed-out salts of the oxalate cake go to the spent leachate (wash water is not modeled)
-            roast.imass[ID] = share_p * kgph * ((1.0 - self.precipitate_wash_efficiency) if ID in self._SALTS else 1.0)
-            residue.imass[ID] = share_r * kgph
-            leachate.imass[ID] = kgph - float(roast.imass[ID]) - float(residue.imass[ID])
-        for s in (roast, leachate, residue):
-            s.T, s.P = slurry.T, slurry.P
+        ox.imol["OxalicAcid"] = dose
+
+        # 2 RECl3 + 3 H2C2O4 -> RE2(C2O4)3 + 6 HCl.
+        ree_oxalate = pool["REEChloride"]
+        ree_dose = 3.0 * ree_oxalate
+        feed_ree_dose = 3.0 * float(char_feed.imol["REO"])
+        self._stoich_ceiling = min(1.0, dose / feed_ree_dose) if feed_ree_dose else 1.0
+        if ree_dose > dose + 1e-12:
+            raise ValueError(f"{self.ID}: insufficient oxalic acid for the specified TREE recovery")
+        pool["REEChloride"] = 0.0
+        hcl_from_ree = 6.0 * ree_oxalate
+        pool["HCl"] += hcl_from_ree
+
+        # CaCl2 + H2C2O4 + H2O -> CaC2O4.H2O + 2 HCl.
+        available_oxalate = max(dose - ree_dose, 0.0)
+        calcium_limit = available_oxalate
+        if self.requested_grade is not None:
+            max_cao = ree_oxalate * chems.REO.MW * (1.0 / self.requested_grade - 1.0)
+            calcium_limit = min(calcium_limit, max_cao / chems.CaO.MW)
+        calcium = min(pool["CaCl2"], calcium_limit)
+        self.calcium_precipitated_kmolph = calcium
+        self.hcl_liberated_kmolph = hcl_from_ree + 2.0 * calcium
+        pool["CaCl2"] -= calcium
+        pool["HCl"] += 2.0 * calcium
+        pool["Water"] -= calcium
+        pool["OxalicAcid"] += max(available_oxalate - calcium, 0.0)
+
+        for s in (roast, leachate):
+            s.empty()
+            s.phase = "l"
+            s.T, s.P = filtrate.T, filtrate.P
+        roast.imol["REEOxalate"] = ree_oxalate
+        roast.imol["CalciumOxalateMonohydrate"] = calcium
+
+        water_mass = pool["Water"] * chems.Water.MW
+        water_per_dry = self.cake_moisture_wt_frac / (1.0 - self.cake_moisture_wt_frac)
+        share_roast = min(roast.F_mass * water_per_dry / water_mass, 1.0) if water_mass else 0.0
+        for ID, mol in pool.items():
+            wash_retention = 1.0 if ID == "Water" else 1.0 - self.precipitate_wash_efficiency
+            roast.imol[ID] = mol * share_roast * wash_retention
+            leachate.imol[ID] = mol - roast.imol[ID]
 
     def _design(self):
         super()._design()
-        roast, leachate, _ = self.outs
-        precipitate = float(roast.F_mass - sum(roast.imass[ID] for ID in self._DISSOLVED))
-        self._size_filter(self.oxalate_filter, precipitate, (leachate,))
+        roast, leachate = self.outs
+        precipitate = float(roast.imass["CalciumOxalateMonohydrate"] + roast.imass["REEOxalate"])
+        self._size_filter(self.oxalate_filter, precipitate, (roast, leachate))
+        if leachate.F_vol:
+            dissolved = sum(leachate.imass[ID] for ID in self.dissolved_IDs if ID != "Water")
+            acid = float(leachate.imol["HCl"] / leachate.F_vol)
+            self.design_results["Spent liquor TDS"] = dissolved / leachate.F_vol
+            self.design_results["Spent liquor non-HCl solutes"] = (dissolved - leachate.imass["HCl"]) / leachate.F_vol
+            self.design_results["Spent liquor free HCl"] = acid
+            oxalate = float(leachate.imol["OxalicAcid"] / leachate.F_vol)
+            # Ideal charge balance with complete HCl dissociation and
+            # dilute-solution oxalic acid pKa values. No brine activities.
+            if acid or oxalate:
+                ka1, ka2 = 10.0**-1.25, 10.0**-4.27
+
+                def charge(h):
+                    oxalate_charge = oxalate * ka1 * (h + 2.0 * ka2) / (h*h + ka1 * (h + ka2))
+                    return h - acid - oxalate_charge - 1e-14 / h
+
+                proton = brentq(charge, 1e-7, acid + 2.0 * oxalate + 1e-7)
+                self.design_results["Spent liquor ideal pH"] = -log10(proton)
 
 
 class ATTReeRoaster(bst.Unit):
-    """
-    RO1: roaster (rotary kiln, 900 C) of the REE oxalate precipitate of LC2 (att.yaml downstream.ree_recovery). The oxalic acid burns
-    in the air (C -> CO2, H -> H2O), the cake water evaporates, the REO, the mineral filler and the salts stay as the roasted
-    ``ree_product`` (``product_REO_wt_frac`` of REO), which is sold on its REO content. The solids leave cooled to
-    363 K and the exhaust at 473 K (the heat of the hot streams is recovered inside the kiln); the net
-    heat duty is natural gas through an auxiliary furnace with ``heat_loss_fraction`` on it, or a cooler if the char burns
-    hotter than the kiln needs. The Ca/Mg minerals are inert in this model (no calcination heat or CO2). Shell cost: BioSTEAM
-    drum-dryer correlation on a shell area per t/d of feed solids, times a refractory factor (PRELIMINARY).
-    ins: [0] roaster feed, [1] air (set here). outs: [0] roasted product, [1] exhaust.
-    """
+    """Oxidatively calcine the two oxalates and evaporate entrained cake water."""
     _N_ins = 2
     _N_outs = 2
     auxiliary_unit_names = ("heat_exchanger",)
@@ -828,38 +902,45 @@ class ATTReeRoaster(bst.Unit):
     def _run(self):
         feed, air = self.ins
         prod, exhaust = self.outs
-        chem = feed.chemicals
         prod.copy_like(feed)
         exhaust.empty()
         exhaust.phase = "g"
-        c = h = o = 0.0
-        for ID in ("Char", "OxalicAcid"):
-            n = float(feed.imol[ID])
-            atoms = chem[ID].atoms
-            c, h, o = c + n * atoms.get("C", 0.0), h + n * atoms.get("H", 0.0), o + n * atoms.get("O", 0.0)
+        calcium = float(feed.imol["CalciumOxalateMonohydrate"])
+        ree = float(feed.imol["REEOxalate"])
+        free_acid = float(feed.imol["OxalicAcid"])
+        # CaC2O4.H2O + 0.5 O2 -> CaO + 2 CO2 + H2O.
+        # RE2(C2O4)3 + 1.5 O2 -> RE2O3 + 6 CO2.
+        oxalate = calcium + 3.0 * ree + free_acid
+        n_o2 = 0.5 * oxalate
+        prod.imol["CaO"] += calcium
+        prod.imol["REO"] += ree
+        for ID in ("CalciumOxalateMonohydrate", "REEOxalate", "OxalicAcid", "Water", "HCl"):
             prod.imol[ID] = 0.0
-        n_o2 = c + h / 4.0 - o / 2.0
-        n_nitrogen = float(feed.imol["CharN"])
-        prod.imol["CharN"] = 0.0
         o2_air = n_o2 * (1.0 + self.excess_air)
         air.empty()
         air.phase = "g"
         air.imol["Oxygen"] = o2_air
         air.imol["Nitrogen"] = o2_air * 79.0 / 21.0
         air.T, air.P = 298.15, 101325.0
-        exhaust.imol["CO2"] = c
-        exhaust.imol["Water"] = float(feed.imol["Water"]) + h / 2.0
-        exhaust.imol["Nitrogen"] = float(air.imol["Nitrogen"]) + n_nitrogen / 2.0
+        exhaust.imol["CO2"] = 2.0 * oxalate
+        self.reaction_water_kgph = (calcium + free_acid) * feed.chemicals.Water.MW
+        exhaust.imass["Water"] = float(feed.imass["Water"]) + self.reaction_water_kgph
+        exhaust.imol["HCl"] = feed.imol["HCl"]
+        exhaust.imol["Nitrogen"] = air.imol["Nitrogen"]
         exhaust.imol["Oxygen"] = o2_air - n_o2
-        prod.imol["Water"] = 0.0
-        prod.phase = "l"
+        prod.phase = "s"
         prod.T, exhaust.T = self.solids_outlet_K, self.exhaust_K
         prod.P = exhaust.P = feed.P
 
     def _design(self):
         feed, air = self.ins
         prod, exhaust = self.outs
-        duty = float(prod.Hnet + exhaust.Hnet - feed.Hnet - air.Hnet)       # kJ/h, net of the internal heat recovery
+        duty = float(prod.Hnet + exhaust.Hnet - feed.Hnet - air.Hnet)
+        self.enthalpy_reference_correction_kJph = (
+            -feed.imol["HCl"] * (_HCL_AQUEOUS_HF - feed.chemicals.HCl.Hf)
+            + prod.imol["CaCl2"] * (_CACL2_SOLID_HF - _CACL2_AQUEOUS_HF)
+        )
+        duty += self.enthalpy_reference_correction_kJph
         hx = self.heat_exchanger
         if duty > 0.0:
             hx.ins[0].copy_like(feed)
@@ -882,6 +963,76 @@ class ATTReeRoaster(bst.Unit):
             ratio = area / 1235.35
             self.baseline_purchase_costs["Rotary kiln"] = 0.52 * 2268000.0 * bst.CE / 525.4 * ratio ** 0.6 * self.refractory_factor
             self.add_power_utility(938.866 * ratio ** 0.6)
+
+
+class ATTRoasterCarbonation(bst.MixTank):
+    """Cooled, lime-slurry contactor for RO1 gas, with a separate vent."""
+
+    line = "Roaster exhaust carbonation"
+    _N_ins = 2
+    _ins_size_is_fixed = True
+    _N_outs = 2
+    _units = {**bst.MixTank._units, "Net heat duty": "kJ/hr"}
+
+    def _init(self, temperature_K, pressure_drop_Pa, blower_efficiency,
+              co2_capture, lime_excess, tau_h, prepare_lime=None):
+        super()._init(tau=tau_h)
+        self.temperature_K = temperature_K
+        self.pressure_drop_Pa = pressure_drop_Pa
+        self.blower_efficiency = blower_efficiency
+        self.co2_capture = co2_capture
+        self.lime_excess = lime_excess
+        self.prepare_lime = prepare_lime
+        _att_add_proxy_exchanger(self, "cooler")
+        _att_add_proxy_exchanger(self, "heater")
+
+    def _run(self):
+        gas, lime = self.ins
+        vent, solids = self.outs
+        captured = self.co2_capture * float(gas.imol["CO2"])
+        _set_lime_stream(lime, self.lime_excess * captured, self.prepare_lime)
+        vent.copy_like(gas)
+        solids.copy_like(lime)
+        vent.T = solids.T = self.temperature_K
+        solids.P = gas.P
+        vent.imol["CO2"] -= captured
+        solids.imol["CaOH2"] -= captured
+        solids.imol["CaCO3"] += captured
+        # Any trace HCl from the cake uses the residual lime capacity.
+        hcl = min(float(gas.imol["HCl"]), 2.0 * float(solids.imol["CaOH2"]))
+        vent.imol["HCl"] -= hcl
+        solids.imol["CaOH2"] -= hcl / 2.0
+        solids.imol["CaCl2"] += hcl / 2.0
+        # The cooled vent is at most saturated. Condensate stays in the cake.
+        total_water = gas.imol["Water"] + lime.imol["Water"] + captured + hcl
+        dry_gas = vent.F_mol - vent.imol["Water"]
+        y_water = gas.chemicals.Water.Psat(vent.T) / vent.P
+        vent.imol["Water"] = min(total_water, dry_gas * y_water / (1.0 - y_water))
+        solids.imol["Water"] = total_water - vent.imol["Water"]
+
+    def _design(self):
+        vent, solids = self.outs
+        self.design_results["Residence time"] = self.tau
+        # Screen the vessel on combined gas/slurry throughput. No rate-based
+        # interfacial area or internals correlations are available here.
+        self.design_results["Total volume"] = self.tau * (vent.F_vol + solids.F_vol) / self.V_wf
+        # Size the auxiliary on the total flow once, independent of the
+        # number of parallel vessels selected for the contactor.
+        for name in self.auxiliary_unit_names:
+            self.parallel[name] = 1
+        duty = sum(s.Hnet for s in self.outs) - sum(s.Hnet for s in self.ins)
+        self.design_results["Net heat duty"] = duty
+        T = self.temperature_K
+        if duty < 0.0:
+            _att_proxy_exchanger(self, "cooler", duty, T + 10.0, T, hxn_ok=False)
+        elif duty > 0.0:
+            _att_proxy_exchanger(self, "heater", duty, T, T + 10.0, hxn_ok=False)
+
+    def _cost(self):
+        super()._cost()
+        blower_kW = self.pressure_drop_Pa * self.ins[0].F_vol / (3.6e6 * self.blower_efficiency)
+        # BioSTEAM multiplies the main unit power by its vessel count.
+        self.power_utility.consumption += blower_kW / self.parallel.get("self", 1)
 
 
 def close_att_u2_balance(feed_atoms, fixed_atoms, specified_gas_kmolph, species_atoms, lumped_atoms):
@@ -981,8 +1132,10 @@ class ATTReactor(bst.Unit, PressureVessel):
         target_temperature_K=_ATT["target_temperature_K"],
         heat_loss_fraction=_ATT["heat_loss_fraction"],
         sargassum_feed=None,
+        extra_inorganic_solutes=(),
     ):
         self.sargassum_feed = sargassum_feed
+        self._inert_feed_IDs = ("Ash", "NaCl", "KCl", "REO", *extra_inorganic_solutes)
         self.target_temperature_K = float(
             target_temperature_K
         )
@@ -1117,7 +1270,7 @@ class ATTReactor(bst.Unit, PressureVessel):
         # 1. Fixed (non-gas) outlets: inert ash, Na2CO3/NaOH from the
         #    specified conversion, and feed N/S retained in the char.
         # ----------------------------------------------------------
-        for ID in ("Ash", "NaCl", "KCl", "REO"):        # the inorganic part of the seaweed passes through unchanged
+        for ID in self._inert_feed_IDs:
             residue.imass[ID] = float(feed.imass[ID])
 
         sodium_kmolph = float(feed.imol["NaOH"] + 2.0 * feed.imol["Na2CO3"])    # NaCl is not a NaOH source
@@ -1128,7 +1281,7 @@ class ATTReactor(bst.Unit, PressureVessel):
         residue.imol["NaOH"] = sodium_kmolph - 2.0 * na2co3_kmolph
 
         chemicals = feed.chemicals
-        inorganic_IDs = ("Water", "NaOH", "Na2CO3", "Ash", "NaCl", "KCl", "REO")
+        inorganic_IDs = ("Water", "NaOH", "Na2CO3", *self._inert_feed_IDs)
         organic_IDs = tuple(
             chemical.ID for chemical in chemicals
             if chemical.ID not in inorganic_IDs
@@ -1158,8 +1311,9 @@ class ATTReactor(bst.Unit, PressureVessel):
             return flows
 
         feed_atoms = atoms_of(flows_of(feed))
+        inert_atoms = atoms_of({ID: float(feed.imol[ID]) for ID in self._inert_feed_IDs})
         for element, ID in self.heteroatom_IDs.items():
-            residue.imol[ID] = feed_atoms.get(element, 0.0)
+            residue.imol[ID] = feed_atoms.get(element, 0.0) - inert_atoms.get(element, 0.0)
 
         # ----------------------------------------------------------
         # 2. Measured gas yields (mmol/g daf = mol/kg daf -> kmol/h).
@@ -1498,7 +1652,7 @@ class ATTReactor(bst.Unit, PressureVessel):
         Hf_products = {"C": -393474.0, "H": -285825.0 / 2.0, "S": -296810.0}
         organic_IDs = [
             chemical.ID for chemical in chemicals
-            if chemical.ID not in ("Water", "NaOH", "Na2CO3", "Ash", "NaCl", "KCl", "REO")
+            if chemical.ID not in ("Water", "NaOH", "Na2CO3", *self._inert_feed_IDs)
             and float(feed.imol[chemical.ID]) > 0.0
         ]
         native_Hf_kJph = 0.0
@@ -1828,6 +1982,8 @@ class CausticizationReactor(bst.Unit):
         lime_equiv=_ATT_DOWNSTREAM["lime_equiv"],
         target_temperature_K=_ATT_DOWNSTREAM["causticization_temperature_K"],
         heat_loss_fraction=_ATT_DOWNSTREAM["heat_loss_fraction"],
+        prepare_lime=None,
+        slurry_transfer_pressure_rise_Pa=0.0,
         **kwargs,
     ):
         super().__init__(ID, ins, outs, **kwargs)
@@ -1840,10 +1996,15 @@ class CausticizationReactor(bst.Unit):
             raise ValueError(f"C1 conversion ({self.conversion}) must be within [0, lime_equiv={self.lime_equiv}].")
         self.target_temperature_K = float(target_temperature_K)
         self.heat_loss_fraction = float(heat_loss_fraction)
+        self.prepare_lime = prepare_lime
         _att_add_proxy_exchanger(self, "heater", 1.0 / (1.0 + self.heat_loss_fraction))
         # Agitated reaction tank (holding time tau): BioSTEAM MixTank with its agitator power.
         tank = self.auxiliary("tank", bst.MixTank, ins=bst.Stream(None), tau=_EQUIPMENT["C1"]["tau_h"])
         self.register_auxiliary(tank, "tank")
+        if slurry_transfer_pressure_rise_Pa:
+            pump = self.auxiliary("slurry_pump", bst.Pump, ins=bst.Stream(None),
+                                  P=101325.0 + slurry_transfer_pressure_rise_Pa)
+            self.register_auxiliary(pump, "slurry_pump")
 
         self.reaction = tmo.Reaction(
             "Na2CO3 + CaOH2 -> 2 NaOH + CaCO3",
@@ -1860,7 +2021,7 @@ class CausticizationReactor(bst.Unit):
         required_lime_kmolph = na2co3_kmolph * self.lime_equiv
 
         # Automatically dose Ca(OH)2.
-        _set_lime_stream(lime, required_lime_kmolph)
+        _set_lime_stream(lime, required_lime_kmolph, self.prepare_lime)
         slurry.T = self.target_temperature_K
         slurry.P = carbonate_solution.P
 
@@ -1970,6 +2131,13 @@ class CausticizationReactor(bst.Unit):
         # reaction enthalpy.
         self.tank.ins[0].copy_like(self.outs[0])
         self.tank.simulate()
+        pump = getattr(self, "slurry_pump", None)
+        if pump is not None:
+            # Use water properties at the actual slurry volume for pump cost and power.
+            inlet = pump.ins[0]
+            inlet.T, inlet.P = slurry.T, slurry.P
+            inlet.imass["Water"] = slurry.F_vol * self.chemicals.Water.rho("l", inlet.T, inlet.P)
+            pump.simulate()
         if abs(heat_duty_kJph) > 1e-12:
             mixed = bst.Stream(None)
             mixed.mix_from(self.ins)
@@ -2048,11 +2216,11 @@ _LIQUOR_IDS = ("Water", "NaOH", "Na2CO3")
 _PASSIVE_SALTS = ("NaCl", "KCl")      # soluble ash salts: carried through EC1 unchanged, removed in the crystallizer XL1
 
 
-def _liquor_masses(stream, unit_ID):
+def _liquor_masses(stream, unit_ID, passive_salts=_PASSIVE_SALTS):
     other = {
         chemical.ID: float(stream.imass[chemical.ID])
         for chemical in stream.chemicals
-        if chemical.ID not in _LIQUOR_IDS and chemical.ID not in _PASSIVE_SALTS and float(stream.imass[chemical.ID]) != 0.0
+        if chemical.ID not in _LIQUOR_IDS and chemical.ID not in passive_salts and float(stream.imass[chemical.ID]) != 0.0
     }
     if other:
         raise RuntimeError(
@@ -2124,12 +2292,13 @@ class NaOHEvaporator(bst.Unit):
     _N_outs = 2
 
     def _init(self, T, heat_loss_fraction, max_water_kgph=float("inf"),
-              boiling_point_elevation_K=None, na2co3_dissolved_fraction=None):
+              boiling_point_elevation_K=None, na2co3_dissolved_fraction=None, extra_inorganic_solutes=()):
         self.T = float(T)
         self.heat_loss_fraction = float(heat_loss_fraction)
         _att_add_proxy_exchanger(self, "evaporator", 1.0 / (1.0 + self.heat_loss_fraction))
         _att_add_proxy_exchanger(self, "condenser")
         self.max_water_kgph = float(max_water_kgph)
+        self.passive_salts = (*_PASSIVE_SALTS, *extra_inorganic_solutes)
         self.boiling_point_elevation_K = float(
             _ATT_DOWNSTREAM["ec1_boiling_point_elevation_K"]
             if boiling_point_elevation_K is None else boiling_point_elevation_K
@@ -2144,7 +2313,7 @@ class NaOHEvaporator(bst.Unit):
     def _run(self):
         feed = self.ins[0]
         concentrate, condensate = self.outs
-        water_in, naoh, carbonate = _liquor_masses(feed, self.ID)
+        water_in, naoh, carbonate = _liquor_masses(feed, self.ID, self.passive_salts)
         if _solid_na2co3_kgph(feed) > 0.0:
             raise RuntimeError(f"{self.ID}: feed must be a clear liquor.")
         if water_in <= 0.0:
@@ -2164,7 +2333,7 @@ class NaOHEvaporator(bst.Unit):
         concentrate.imass["l", "NaOH"] = naoh
         concentrate.imass["l", "Na2CO3"] = dissolved
         concentrate.imass["s", "Na2CO3"] = crystals
-        for ID in _PASSIVE_SALTS:                      # dissolved ash salts (the model carries them in the liquid phase)
+        for ID in self.passive_salts:
             concentrate.imass["l", ID] = float(feed.imass[ID])
         concentrate.T = T
         concentrate.P = 101325.0

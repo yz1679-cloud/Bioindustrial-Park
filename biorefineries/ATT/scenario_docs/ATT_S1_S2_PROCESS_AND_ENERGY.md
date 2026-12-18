@@ -28,7 +28,7 @@ Companion documents:
 | Location | Land-based plant | Existing bulk carrier, retrofitted |
 | Process | ATT flowsheet below | **Identical** process, chemistry, capacity and yields |
 | Added layer | — | Marine waste-heat recovery (WHR) from the main engine; floating CAPEX and labor factors |
-| Inside the boundary | Presscake receipt and drying (D0) through ATT reaction (U2), gas cooling, CO2 scrubbing (SCRUB/F3), gas drying and compression (U3K). Residue processing includes char split (RS1), dissolution (D1), filtration (F1), washing (W1/F1R), HCl leaching (LC1), oxalate precipitation (LC2) and roasting (RO1). The alkali loop includes causticization (C1), CaCO3 filtration (F2), washing (W2/F2R), cake drying (D2, D3), NaOH evaporation (EC1) and salt crystallization (XL1). The boundary includes wash-liquor and leachate recycles, purchased utilities, CaCO3 and REE sales, and wastewater and solid disposal. | Same, plus WHR equipment (economizer, recovery coolers, pumps) |
+| Inside the boundary | Presscake receipt and drying (D0) through ATT reaction (U2), gas cooling, CO2 scrubbing (SCRUB/F3), gas drying and compression (U3K). Residue processing includes char split (RS1), dissolution (D1), filtration (F1), washing (W1/F1R), HCl leaching (LC1), oxalate precipitation (LC2), calcination (RO1) and its separate exhaust contactor (RO1C). The alkali loop includes causticization (C1), CaCO3 filtration (F2), washing (W2/F2R), cake drying (D2, D3), NaOH evaporation (EC1) and salt crystallization (XL1). The boundary includes wash-liquor recycle, separate spent-leachate treatment, purchased utilities, CaCO3 and REE sales, and solid disposal. | Same, plus WHR equipment (economizer, recovery coolers, pumps) |
 | Outside the boundary | Harvesting, collection, initial dewatering, transport, presscake production, vessel acquisition, propulsion fuel |
 
 S1 and S2 use the same simulated process. Their gas yields, H2 output and material flows are identical. S2
@@ -125,7 +125,7 @@ presscake (25 wt % dry ash). Ni impregnation, catalyst and lab steam co-feed are
 | CaCO3 cakes and ATT residue | Both dried CaCO3 cakes are sold at 100 USD/t of CaCO3; the leached char cake (30 wt % moisture) has a net price of 0 (assumed to be taken as a sorbent) | [ASSUMPTION] |
 | Ash split | Insoluble share 0.3838, NaCl 0.2377, KCl 0.3785 of the ash; the soluble salts dissolve with the Na2CO3 | [ASSUMPTION] illustrative major-element basis, not the collaborators' sample |
 | Salt crystallizer (XL1) | Removes 99 % of the NaCl and KCl from the EC1 concentrate (vessel 2 h + solids centrifuge); the cake keeps 10 wt % liquor; disposed at 0.04 USD/kg | [ASSUMPTION] preliminary, no solubility data |
-| REE recovery (LC1, LC2, RO1) | HCl 0.5 mmol/g char, 5 kg leach liquor/kg char, and oxalic acid 0.042 mmol/g char. REE On recovers 60 % of incoming dry-presscake TREE at 737 mg/kg dry. Contained REO = recovered TREE × 1.169. The existing oxalate dose is checked for sufficiency. The roasted precipitate at 900 °C yields a 1.31 wt % REO product | Revised experimental brief and existing process assumptions |
+| REE recovery (LC1, LC2, RO1, RO1C) | Per gram of dry ATT insoluble ash, 5 mL of 1 M HCl and 3 mL of 1 M oxalic acid. REE On recovers 60% of incoming dry-presscake TREE at 737 mg/kg dry. Contained REO = recovered TREE × 1.169. The precipitate is calcined at 900 °C and its exhaust feeds the separate lime contactor. | Revised experimental brief. Grade and gas yields are calculated and compared with provisional targets |
 
 ## 4. Material balance (S1 = S2)
 
@@ -158,12 +158,13 @@ sodium (mostly Na2CO3) is causticized in C1. The experimental ≈ 97 % purity (w
 fraction and 0.0985 kW per m³ of total tank volume. The residence time is a preliminary sizing assumption. Dissolution
 kinetics, solids suspension and service-specific stainless-steel grade selection are outside the sizing basis.
 
-**REE leaching and precipitation.** LC1 receives the washed char, HCl solution, recovered condensate and makeup water.
-Carbonate and NaOH in the cake liquor neutralize the HCl, and fresh NaOH consumes the remainder. LC1 vents the carbonate
-CO2 and sends the neutralized slurry to LC2 with the combined leach and oxalic-solution water already in the liquor.
-LC2 receives the fresh oxalic acid. It allocates REO and Ash to the oxalate cake for RO1, retains the remaining REO in
-the char cake and returns spent liquor to D1. The existing allocation and pressure-filter cost and power proxies represent
-the cake separations. The model uses the specified recovery and lumps mineral filler into Ash.
+**REE leaching and precipitation.** LC1 receives the washed ATT insoluble ash cake and HCl. Carbonate and NaOH in the
+retained cake liquor consume part of the acid. LC1 vents the carbonate CO₂ and sends the leached slurry with remaining
+solids to LC2. Recovered condensate and makeup supply the two reagent solutions. The oxalic solution water bypasses the
+acid leach and enters LC2 once. LC2 forms REE oxalate and calcium oxalate monohydrate for RO1. The current slurry routing
+allows regenerated HCl to dissolve more of the calcium already present in the solids. The pressure filters serve as
+cost and power proxies. The remaining oxide equivalent leaves with the washed residue and spent liquor goes to separate
+treatment with an off-site NaOH requirement.
 
 LC1 and LC2 use the existing 1 h and 0.5 h residence times, the BioSTEAM 80% working fraction and 0.0985 kW per m³
 agitation basis. They are sized on the complete condensed slurry. The screening material is rubber-lined carbon steel for

@@ -602,9 +602,9 @@ def _energy_totals(sys, utilities):
     hours = sys.operating_hours
     h2 = float(inv._streams(sys)["h2_product"].imass["H2"]) / dry
     u = {r["item"]: r["per_kg_dry"] for r in utilities}
-    items = [("Natural gas, U2 fuel (LHV)", u["U2 natural gas: fuel input (LHV)"], "MJ"),
+    items = [("Direct-fired natural gas (LHV)", u["Direct-fired natural gas: fuel input (LHV)"], "MJ"),
              ("Natural gas, steam boiler (LHV)", u["LP steam: boiler natural gas (LHV)"], "MJ"),
-             ("Heat delivered by U2 furnace", u["U2 natural gas: heat delivered incl. 5 % reactor loss"], "MJ"),
+             ("Heat delivered by direct firing", u["Direct-fired natural gas: delivered utility heat"], "MJ"),
              ("Heat delivered by LP steam", u["LP steam: utility heat incl. 5 % loss"], "MJ"),
              ("Cooling (heat removed)", u["Cooling water: heat removed"], "MJ"),
              ("Electricity (units + cooling tower + auxiliaries)", u["Electricity: total"], "kWh")]
@@ -612,7 +612,7 @@ def _energy_totals(sys, utilities):
     for name, v, unit in items:
         rows.append(dict(item=name, per_kg_dry=v, per_kg_H2=v / h2, per_hour_full_scale=v * dry,
                          per_year=v * dry * hours, unit=unit))
-    ng = u["U2 natural gas: fuel input (LHV)"] + u["LP steam: boiler natural gas (LHV)"]
+    ng = u["Direct-fired natural gas: fuel input (LHV)"] + u["LP steam: boiler natural gas (LHV)"]
     rows.append(dict(item="Total natural gas (LHV)", per_kg_dry=ng, per_kg_H2=ng / h2, per_hour_full_scale=ng * dry,
                      per_year=ng * dry * hours, unit="MJ"))
     pe = ng + u["Electricity: total"] * 3.6
@@ -643,18 +643,18 @@ def _heat_integration(sys):
 
 def _lca_register(contributions, applied):
     years = {"NaOH": "not stated (collaborators' table)", "Ca(OH)2": "not stated (collaborators' table)",
-             "Natural gas U2: combustion": "IPCC 2006 default", "Natural gas boiler (LP steam): combustion": "IPCC 2006 default",
-             "Natural gas U2: upstream supply": "2019 report (2016 data)",
+             "Direct-fired natural gas: combustion": "IPCC 2006 default", "Natural gas boiler (LP steam): combustion": "IPCC 2006 default",
+             "Direct-fired natural gas: upstream supply": "2019 report (2016 data)",
              "Natural gas boiler (LP steam): upstream supply": "2019 report (2016 data)",
              "Electricity: process units": "GREET 2022", "Electricity: cooling tower and CW pumps": "Humbird 2011 x GREET 2022",
              "Process water (D1)": "Zib et al. 2021", "Wastewater treatment": "Zib et al. 2021",
              "Purge neutralization (H2SO4)": "GREET (version not stated in repository)",
              "Landfill: solid residues": "EPA WARM v15, 2019"}
-    coverage = {"NaOH makeup": "BioSTEAM stream CF (fresh_naoh_solid and leachate_naoh when present)",
+    coverage = {"NaOH makeup": "BioSTEAM stream CF on effective NaOH in fresh_naoh_solid",
                 "Ca(OH)2": "BioSTEAM stream CF (lime)",
                 "Process water (D1)": "BioSTEAM stream CF (dissolution_water)",
-                "Natural gas U2: combustion": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
-                "Natural gas U2: upstream supply": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
+                "Direct-fired natural gas: combustion": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
+                "Direct-fired natural gas: upstream supply": "BioSTEAM utility-agent CF (natural_gas, kg basis)",
                 "Natural gas boiler (LP steam): combustion": "BioSTEAM utility-agent CF (low_pressure_steam, kJ)",
                 "Natural gas boiler (LP steam): upstream supply": "BioSTEAM utility-agent CF (low_pressure_steam, kJ)",
                 "Electricity: cooling tower and CW pumps": "BioSTEAM utility-agent CF (cooling_water, kg)",
@@ -1150,15 +1150,15 @@ def _process_and_materials(sys, utilities):
     _row(rows, P, "H2 at U2 outlet", float(U2.outs[0].imass["H2"]) / dry, "kg/kg dry", "model yield x daf")
     _row(rows, P, "H2 product (PSA 90 %)", h2, "kg/kg dry", "PSA recovery: engineering assumption")
     _row(rows, P, "H2 product", h2 * dry * hours / 1e3, "t/yr", "")
-    for item, unit in (("U2 natural gas: fuel input (LHV)", "MJ/kg dry"),
+    for item, unit in (("Direct-fired natural gas: fuel input (LHV)", "MJ/kg dry"),
                        ("LP steam: utility heat incl. 5 % loss", "MJ/kg dry"),
                        ("LP steam: boiler natural gas (LHV)", "MJ/kg dry"),
                        ("Cooling water: heat removed", "MJ/kg dry"),
                        ("Electricity: total", "kWh/kg dry")):
         _row(rows, P, item, u[item], unit, "frozen model, reference scale")
-    _row(rows, P, "Total natural gas (U2 + steam boiler)", u["U2 natural gas: fuel input (LHV)"]
+    _row(rows, P, "Total natural gas (direct firing + steam boiler)", u["Direct-fired natural gas: fuel input (LHV)"]
          + u["LP steam: boiler natural gas (LHV)"], "MJ/kg dry", "")
-    _row(rows, P, "Total natural gas per kg H2", (u["U2 natural gas: fuel input (LHV)"]
+    _row(rows, P, "Total natural gas per kg H2", (u["Direct-fired natural gas: fuel input (LHV)"]
                                                  + u["LP steam: boiler natural gas (LHV)"]) / h2, "MJ/kg H2", "")
     ledger = {r["item"]: r["value"] for r in inv.get_att_sodium_calcium_ledger(sys)}
     _row(rows, P, "Effective NaOH recovery", ledger["Effective NaOH recovery = 1 - makeup / gross"], "-",
@@ -1203,14 +1203,14 @@ def _consistency(sys, tea_result, contributions, utilities):
          c["TOTAL (System.get_net_impact)"]["GWP_kgCO2e_per_kg_dry"] / c["TOTAL (System.get_net_impact)"][
              "GWP_kgCO2e_per_kg_H2"] * dry * hours),
         ("NaOH: TEA purchase = LCA activity [kg/kg dry]",
-         sum(float(s[ID].imass["NaOH"]) for ID in ("fresh_naoh_solid", "leachate_naoh") if ID in s) / dry,
+         float(s["fresh_naoh_solid"].imass["NaOH"]) / dry,
          c["NaOH makeup"]["activity_per_kg_dry"]),
         ("Ca(OH)2: TEA purchase = LCA activity [kg/kg dry]",
-         sum(float(s[ID].imass["CaOH2"]) for ID in ("lime", "scrubber_lime") if ID in s) / dry,
+         sum(float(s[ID].imass["CaOH2"]) for ID in lca._LIME_FEED_IDS if ID in s) / dry,
          c["Ca(OH)2"]["activity_per_kg_dry"]),
-        ("U2 natural gas: TEA priced fuel = LCA fuel + tail gas burned [MJ/kg dry]", ng_tea_MJ / hours / dry,
-         c["Natural gas U2: combustion"]["activity_per_kg_dry"] + inv.get_att_tail_gas_offset(sys)["offset_MJph"] / dry),
-        ("U2 natural gas = inventory fuel [MJ/kg dry]", ng_tea_MJ / hours / dry, u["U2 natural gas: fuel input (LHV)"]),
+        ("Direct-fired natural gas: TEA priced fuel = LCA fuel + tail gas burned [MJ/kg dry]", ng_tea_MJ / hours / dry,
+         c["Direct-fired natural gas: combustion"]["activity_per_kg_dry"] + inv.get_att_tail_gas_offset(sys)["offset_MJph"] / dry),
+        ("Direct-fired natural gas = inventory fuel [MJ/kg dry]", ng_tea_MJ / hours / dry, u["Direct-fired natural gas: fuel input (LHV)"]),
         ("Electricity priced in TEA = LCA unit electricity [kWh/kg dry]", elec_tea_kWh / hours / dry,
          c["Electricity: process units"]["activity_per_kg_dry"]),
         ("Wastewater: TEA disposal volume = LCA treatment volume [m3/kg dry]",

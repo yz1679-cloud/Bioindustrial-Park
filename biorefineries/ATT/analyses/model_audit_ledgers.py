@@ -174,7 +174,7 @@ def _tea_consumption(book, data, refs):
         ledger=[r for r in data['ree_tea']['ledger'] if _case(r['scenario'],r['ree_enabled'])==name]
         items=[('NaOH makeup',quantity(['fresh_naoh_solid'],'NaOH'),prices['NaOH'],'kg effective NaOH'),
             ('Ca(OH)2',quantity(['lime','scrubber_lime'],'CaOH2'),prices['CaOH2'],'kg contained Ca(OH)2; waste-lime baseline price override'),
-            ('Process water',quantity(['dissolution_water','scrubber_makeup_water']),prices['process_water'],'kg water'),
+            ('Process water',quantity(['dissolution_water']),prices['process_water'],'kg water'),
             ('Process water (F1 washing)',quantity(['f1_wash_water']),prices['process_water'],'kg water'),
             ('Process water (F2 washing)',quantity(['f2_wash_water']),prices['process_water'],'kg water'),
             ('Sargassum feedstock',quantity(['att_sargassum_feed']),prices['sargassum'],'kg actual wet presscake')]
@@ -341,13 +341,13 @@ def _energy(book, data, refs):
         avoided=audits.add(case,'Avoided boiler fuel',f'={st}*{common["Electric conversion"]}/{dry}/{common["Boiler efficiency"]}',
             steam_kW*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/boiler,
             'MJ/kg dry','marine_lca.whr_gwp_change / headline_results.s3_energy_and_eroi',1e-8)
-        fuel=audits.add(case,'Remaining burner fuel',f'={urefs["U2 natural gas: fuel input (LHV)"]}-{ga}*3.6/{dry}/{common["Burner efficiency"]}',
-            utilities['U2 natural gas: fuel input (LHV)']-gas_kW*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/burner,
+        fuel=audits.add(case,'Remaining burner fuel',f'={urefs["Direct-fired natural gas: fuel input (LHV)"]}-{ga}*3.6/{dry}/{common["Burner efficiency"]}',
+            utilities['Direct-fired natural gas: fuel input (LHV)']-gas_kW*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))/burner,
             'MJ/kg dry','Delivered fired duty / burner efficiency, minus corresponding WHR-displaced fuel',1e-8)
         electric=audits.add(case,'Delivered electricity incl WHR auxiliaries',f'={urefs["Electricity: total"]}*3.6+{au}*3.6/{dry}',
             utilities['Electricity: total']*3.6+aux_kW*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled)),
             'MJ/kg dry','Purchased process/cooling electricity plus scenario auxiliary electricity',1e-8)
-        val=utilities['U2 natural gas: fuel input (LHV)']+utilities['LP steam: boiler natural gas (LHV)']+utilities['Electricity: total']*3.6-(steam_kW/boiler+gas_kW/burner-aux_kW)*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))
+        val=utilities['Direct-fired natural gas: fuel input (LHV)']+utilities['LP steam: boiler natural gas (LHV)']+utilities['Electricity: total']*3.6-(steam_kW/boiler+gas_kW/burner-aux_kW)*3.6/float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))
         model_energy=data.get('s3_report_energy',{})
         target=model_energy.get('external_'+scenario+'_MJ_per_kg_dry',val) if enabled and scenario in ('S1','S3') else val
         total=audits.add(case,'External fuel plus delivered electricity',f'={fuel}+{urefs["LP steam: boiler natural gas (LHV)"]}-{avoided}+{electric}',target,
@@ -364,8 +364,8 @@ def _energy(book, data, refs):
             qualification='Excludes embodied chemical, capital and feedstock energy. S2 and REO Off values are derived extensions, not previously reported EROI pins.')
         audits.add(case,'Annual external energy',f'={total}*{dry}*{hours}',target*float(next(x['dry_feed_kgph'] for x in data['functional'] if x['scenario']==scenario and x['ree_enabled']==enabled))*r['operating_hours'],
             'MJ/year','Specific external energy times actual dry processing rate and operating hours',1e-3)
-        audits.add(case,'Burner delivered heat/fuel efficiency',f'={urefs["U2 natural gas: heat delivered incl. 5 % reactor loss"]}/{common["Burner efficiency"]}',
-            utilities['U2 natural gas: fuel input (LHV)'],'MJ/kg dry','Fuel basis; use utility duty, not another addition of reactor heat loss',1e-9)
+        audits.add(case,'Burner delivered heat/fuel efficiency',f'={urefs["Direct-fired natural gas: delivered utility heat"]}/{common["Burner efficiency"]}',
+            utilities['Direct-fired natural gas: fuel input (LHV)'],'MJ/kg dry','Fuel basis; use utility duty, not another addition of reactor heat loss',1e-9)
         audits.add(case,'Boiler delivered heat/fuel efficiency',f'={urefs["LP steam: utility heat incl. 5 % loss"]}/{common["Boiler efficiency"]}',
             utilities['LP steam: boiler natural gas (LHV)'],'MJ/kg dry','Fuel basis; steam purchase costs already include generation',1e-9)
     book.table('Energy Inputs',['Case','Quantity','Value','Unit','Source / method'],source)

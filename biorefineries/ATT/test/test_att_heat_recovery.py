@@ -36,6 +36,15 @@ class HeatRecoveryPhysicsTests(unittest.TestCase):
                     self.assertAlmostEqual(flashed.T, stream.T, delta=1e-5,
                                            msg=hx.ID)
 
+    def test_reo_on_dryer_recovers_heat_at_equal_target_temperatures(self):
+        hxn = self.systems[1].facilities[0]
+        dryer = next(life for life in hxn.stream_life_cycles
+                     if hxn.original_heat_exchangers[life.index].owner.ID == 'D0')
+        recovered_kW = sum(stage.unit.outs[stage.index].H - stage.unit.ins[stage.index].H
+                           for stage in dryer.life_cycle if stage.unit in hxn.new_HXs) / 3600.
+        # D0-first check of the saved adiabatic streams at the existing 10 K approach.
+        self.assertAlmostEqual(recovered_kW, 4064.82, delta=5.)
+
     def test_residual_utility_preserves_original_loss_efficiency(self):
         for system in self.systems:
             hxn = system.facilities[0]
@@ -85,7 +94,7 @@ class HeatRecoveryPhysicsTests(unittest.TestCase):
     def test_latent_carriers_are_isothermal(self):
         for system in self.systems:
             for unit in system.units:
-                names = ('hxn_steam',) if unit.ID in ('D0', 'D2', 'D3') else (
+                names = ('hxn_steam',) if unit.ID in ('D0', 'D2') else (
                     ('hxn_evaporator', 'hxn_condenser') if unit.ID == 'EC1' else ())
                 for name in names:
                     hx = getattr(unit, name)

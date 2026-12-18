@@ -26,7 +26,7 @@ Energy accounting (no double counting)
 --------------------------------------
 - Process heat = HeatUtility.unit_duty; utility heat = HeatUtility.duty
   (process heat plus the 5 % heat loss, applied once).
-- U2 natural gas: fuel [MJ LHV] = utility heat / burner efficiency
+- Direct-fired natural gas: fuel [MJ LHV] = utility heat / burner efficiency
   (att.energy_sources.natural_gas). The BioSTEAM agent flow already embeds
   its own combustion efficiency and is reported only as a cross-check.
 - Steam: boiler natural gas = steam utility heat / boiler efficiency.
@@ -237,6 +237,18 @@ def get_att_chemical_ledger(sys):
         ("Na out: liquor purge", na(purge), "Na balance"),
         ("Na out: ash residue cake", na(ash), "Na balance"),
     ]
+    if "LC1" in u:
+        items.extend([
+            ("HCl (pure acid)", float(s["fresh_hcl"].imass["HCl"]), "consumption"),
+            ("Oxalic acid (anhydrous)", float(s["fresh_oxalic_acid"].imass["OxalicAcid"]), "consumption"),
+            ("CaCl2 entrained in leach residue", float(ash.imass["CaCl2"]), "leach filter cake"),
+            ("CaCl2 in spent leachate", float(s["spent_leachate"].imass["CaCl2"]), "separate treatment"),
+            ("Residual oxalic acid in spent leachate", float(s["spent_leachate"].imass["OxalicAcid"]), "separate treatment"),
+            ("Na out: spent leachate", na(s["spent_leachate"]), "Na balance"),
+            ("Ca(OH)2 input to RO1C", float(s["roaster_capture_lime"].imass["CaOH2"]), "consumption"),
+            ("CaCO3 formed in RO1C", float(s["roaster_capture_residue"].imass["CaCO3"]
+                                         - s["roaster_capture_lime"].imass["CaCO3"]), "off-site disposal"),
+        ])
     return [dict(item=i, kg_per_h_at_sim_basis=v, kg_per_kg_dry=v / dry, role=r) for i, v, r in items]
 
 
@@ -315,7 +327,8 @@ def get_att_purchased_utilities(sys):
     ng = [hu for _, hu in hus if hu.agent.ID == "natural_gas"]
     steam = [hu for _, hu in hus if hu.agent.ID.endswith("steam")]
     cw = [hu for _, hu in hus if hu.agent.ID == "cooling_water"]
-    other = [hu.agent.ID for _, hu in hus if hu not in ng + steam + cw]
+    chilled = [hu for _, hu in hus if hu.agent.ID == "chilled_water"]
+    other = [hu.agent.ID for _, hu in hus if hu not in ng + steam + cw + chilled]
     if other:
         raise ValueError(f"Unaccounted utility agents: {other}")
     burner = float(_NG["burner_efficiency"])
@@ -327,16 +340,17 @@ def get_att_purchased_utilities(sys):
     offset = get_att_tail_gas_offset(sys)
     modeled_power = sum(unit.power_utility.rate for unit in sys.units)
     cw_power = cw_kmolph * sum(_LCA["cooling_water_kW_per_kmolph"])
+    chilled_power = -sum(hu.duty for hu in chilled) / 3600.0 / _LCA["chilled_water_COP"]
     rows = [
-        ("U2 natural gas: process heat", sum(hu.unit_duty for hu in ng) / 1e3, "MJ", "simulated"),
-        ("U2 natural gas: heat delivered incl. 5 % reactor loss", ng_heat / 1e3, "MJ", "simulated"),
-        ("U2 natural gas: fuel input (LHV)", ng_heat / 1e3 / burner, "MJ",
+        ("Direct-fired natural gas: process heat", sum(hu.unit_duty for hu in ng) / 1e3, "MJ", "simulated"),
+        ("Direct-fired natural gas: delivered utility heat", ng_heat / 1e3, "MJ", "simulated"),
+        ("Direct-fired natural gas: fuel input (LHV)", ng_heat / 1e3 / burner, "MJ",
          f"= delivered / burner efficiency {burner}; used for TEA and LCA"),
         ("U2 natural gas displaced by PSA tail gas (offset)", offset["offset_MJph"], "MJ",
          f"tail gas LHV {offset['tail_gas_LHV_MJph'] / dry:.4g} MJ/kg dry; burned in the U2 burner, capped at U2 fuel"),
-        ("U2 natural gas: BioSTEAM agent fuel (cross-check only)",
+        ("Direct-fired natural gas: BioSTEAM agent fuel (cross-check only)",
          sum(hu.flow for hu in ng) * ch4_LHV_kJ_per_kmol / 1e3, "MJ", "BioSTEAM agent flow x CH4 LHV; not used"),
-        ("LP steam: process heat", sum(hu.unit_duty for hu in steam) / 1e3, "MJ", "D0, D2, D3, U3D, C1, EC1"),
+        ("LP steam: process heat", sum(hu.unit_duty for hu in steam) / 1e3, "MJ", "D0, D2, U3D, C1, EC1"),
         ("LP steam: utility heat incl. 5 % loss", steam_heat / 1e3, "MJ", "simulated"),
         ("LP steam: mass", sum(hu.flow * hu.agent.MW for hu in steam), "kg", "simulated"),
         ("LP steam: boiler natural gas (LHV)", steam_heat / 1e3 / boiler, "MJ",
@@ -345,13 +359,19 @@ def get_att_purchased_utilities(sys):
         ("Cooling water: circulation", sum(hu.flow * hu.agent.MW for hu in cw), "kg", "simulated"),
         ("Electricity: modeled units", modeled_power, "kWh", "simulated"),
         ("Electricity: cooling tower and CW pumps (estimate)", cw_power, "kWh", "BioSTEAM CoolingTower correlation"),
-        ("Electricity: total", modeled_power + cw_power, "kWh", ""),
+        ("Electricity: total", modeled_power + cw_power + chilled_power, "kWh", ""),
         ("Process water (D1)", float(_streams(sys)["dissolution_water"].F_mass), "kg", "simulated"),
     ]
+    if chilled:
+        rows.append(("Electricity: chilled-water supply (estimate)", chilled_power, "kWh",
+                     "Chilled-water cooling duty divided by assumed COP"))
     rows.append(("Process water (F2 washing)", float(_streams(sys)["f2_wash_water"].F_mass),
                  "kg", "fresh water to the independent washing stage"))
     rows.append(("Process water (F1 washing)", float(_streams(sys)["f1_wash_water"].F_mass),
                  "kg", "fresh water to the F1 cake washing stage"))
+    leach_water = _streams(sys).get("leach_water")
+    if leach_water is not None:
+        rows.append(("Process water (REE leach)", float(leach_water.F_mass), "kg", "fresh dilution after condensate"))
     return [dict(item=i, per_kg_dry=v / dry, unit=f"{un}/kg dry", note=n) for i, v, un, n in rows]
 
 
@@ -486,6 +506,12 @@ def get_att_unit_balances(sys):
         for e in _ELEMENTS:
             a_in = sum(float(s.get_atomic_flow(e)) for s in _process_ins(unit))
             a_out = sum(float(s.get_atomic_flow(e)) for s in unit.outs)
+            if unit.ID == "LC1" and e in ("Ca", "O"):
+                a_in += unit.calcium_dissolved_kmolph
+                if e == "O":
+                    a_in += 3.0 * (unit.ins[0].imol["REO"] - sum(s.imol["REO"] for s in unit.outs))
+            elif unit.ID == "RO1" and e == "O":
+                a_out += 3.0 * unit.outs[0].imol["REO"]
             row[f"{e}_relative_error"] = (a_out - a_in) / a_in if a_in > 0.0 else a_out
         rows.append(row)
     return rows
@@ -539,7 +565,10 @@ def get_att_water_balance(sys):
         rows.append(dict(group="reaction", item="SCRUB water formation (carbonation)",
                          kg_per_kg_dry=scrubber_water / dry))
         formation += scrubber_water
-    for ID, label in (("LC1", "LC1 water formation (HCl neutralization)"), ("RO1", "RO1 water formation (combustion of the char and the oxalic acid)")):
+    for ID, label in (("LC1", "LC1 water formation (neutralization and dissolution)"),
+                      ("LC2", "LC2 net water consumption (oxalate hydration)"),
+                      ("RO1", "RO1 water formation (oxalate calcination)"),
+                      ("RO1C", "RO1C water formation (carbonation and HCl neutralization)")):
         if ID in u:         # REE recovery (downstream.ree_recovery)
             made = float(sum(x.imass["Water"] for x in u[ID].outs) - sum(x.imass["Water"] for x in u[ID].ins))
             rows.append(dict(group="reaction", item=label, kg_per_kg_dry=made / dry))
@@ -549,6 +578,9 @@ def get_att_water_balance(sys):
         w = float(p.imass["Water"])
         w_out += w
         rows.append(dict(group=f"output ({fates[p.ID][1]})", item=p.ID, kg_per_kg_dry=w / dry))
+    if "oxalate_solution_water" in s:
+        rows.append(dict(group="internal", item="Oxalic acid solution water supplied to LC2",
+                         kg_per_kg_dry=float(s["oxalate_solution_water"].imass["Water"]) / dry))
     rows += [
         dict(group="internal", item="D0 thermal drying (evaporated)",
              kg_per_kg_dry=float(s["dryer_exhaust"].imass["Water"] - s["dryer_air"].imass["Water"]) / dry),
@@ -657,9 +689,9 @@ def _documented_enthalpy_residual(unit):
     if unit.ID == "C1":
         return (-unit._aqueous_reference_correction_kJph,
                 "Infinite-dilution aqueous-ion reference for NaOH/Na2CO3 (native Hf replaced)")
-    if unit.ID == "LC1":
-        return (unit._aqueous_makeup_enthalpy_correction_kJph,
-                "Existing aqueous-NaOH reference applied to purchased solution before neutralization")
+    if unit.ID in ("LC1", "LC2", "RO1"):
+        return (-unit.enthalpy_reference_correction_kJph,
+                "Reference corrections for aqueous HCl, CaO-equivalent ash and calcined CaCl2")
     if unit.ID == "EC1":
         return (unit._unmodelled_native_salt_phase_kJph,
                 "Native solid/liquid salt reference offset. Aqueous crystallization heat is "
@@ -846,9 +878,14 @@ def check_att_inventory(sys, flows=None, utilities=None):
     mass_in = sum(r["kg_per_h"] for r in totals if r["direction"] == "input")
     mass_out = sum(r["kg_per_h"] for r in totals if r["direction"] == "output")
     elements = {}
+    # LC1 materializes CaO-equivalent from Ash, which has no atomic
+    # formula at the upstream presscake boundary.
+    ash_cao = sum(unit.calcium_dissolved_kmolph for unit in sys.units if unit.ID == "LC1")
     for e in ("C", "H", "O", "N", "Na", "Ca"):
         a_in = sum(float(s.get_atomic_flow(e)) for s in sys.feeds)
         a_out = sum(float(s.get_atomic_flow(e)) for s in _boundary_products(sys))
+        if e in ("Ca", "O"):
+            a_in += ash_cao
         elements[e] = (a_out - a_in) / max(a_in, 1e-30)
     hus = [hu for unit in sys.units for hu in unit.heat_utilities if hu.duty > 0.0]
     loss_ok = all(hu.duty >= hu.unit_duty - 1e-9 for hu in hus)
@@ -859,10 +896,10 @@ def check_att_inventory(sys, flows=None, utilities=None):
         mass_relative_error=(mass_out - mass_in) / mass_in,
         element_relative_error=elements,
         utility_heat_ge_process_heat=loss_ok,
-        ng_fuel_ge_delivered_heat=u["U2 natural gas: fuel input (LHV)"]
-        >= u["U2 natural gas: heat delivered incl. 5 % reactor loss"],
-        ng_fuel_vs_biosteam_agent=u["U2 natural gas: fuel input (LHV)"]
-        / u["U2 natural gas: BioSTEAM agent fuel (cross-check only)"] - 1.0,
+        ng_fuel_ge_delivered_heat=u["Direct-fired natural gas: fuel input (LHV)"]
+        >= u["Direct-fired natural gas: delivered utility heat"],
+        ng_fuel_vs_biosteam_agent=u["Direct-fired natural gas: fuel input (LHV)"]
+        / u["Direct-fired natural gas: BioSTEAM agent fuel (cross-check only)"] - 1.0,
     )
 
 

@@ -13,7 +13,7 @@ def _group(row):
     item, category = row['item'], row['category']
     if category == 'FOC': return 'fixed'
     if category in ('CaCO3 sales', 'REE sales'): return 'coproduct_revenue'
-    if category in ('waste disposal', 'CaCO3 cake', 'off-gas') or item.startswith('Purge neutralization'):
+    if category in ('waste disposal', 'CaCO3 cake', 'off-gas') or item.startswith(('Purge neutralization', 'Leachate neutralization')):
         return 'waste'
     if category == 'materials': return 'materials'
     if category in ('utilities', 'extra VOC'): return 'utilities'
@@ -110,7 +110,7 @@ def _snapshot(system,result,scenario,enabled):
             for st,price in changed: st.price=price
     def feed_cost(ID): return float(streams[ID].cost)*hours if ID in streams else 0.
     capital=[dict(item=unit.ID+' '+type(unit).__name__,installed_cost_usd=float(unit.installed_cost),
-                  ree_specific=unit.ID in ('LC1','LC2','RO1'),source='Unit installed cost, including its auxiliaries')
+                  ree_specific=unit.ID in ('LC1','LC2','RO1','RO1C'),source='Unit installed cost, including its auxiliaries')
              for unit in system.units if unit.installed_cost]
     capital += [dict(item=name,installed_cost_usd=value,ree_specific=False,source=source)
                 for name,value,source in result['capital_items']]
@@ -129,7 +129,7 @@ def _snapshot(system,result,scenario,enabled):
         msp_without_reo_revenue=without['reo'],msp_without_caco3_revenue=without['caco3'],
         HCl_usd_per_year=by_item('HCl (31 %)'),HCl_feed_cost_usd_per_year=feed_cost('fresh_hcl'),
         oxalic_usd_per_year=by_item('Oxalic acid'),oxalic_feed_cost_usd_per_year=feed_cost('fresh_oxalic_acid'),
-        NaOH_usd_per_year=by_item('NaOH makeup')+by_item('NaOH (REE leach)'),
+        NaOH_usd_per_year=by_item('NaOH makeup'),
         electricity_usd_per_year=by_item('Electricity: modeled units')+sum(x['USD_per_yr'] for x in ledger if 'WHR:' in x['item'] and ('electricity' in x['item'] or 'pump' in x['item'])),
         raw_TEA_AOC_usd_per_year=float(t.AOC),working_capital_usd=float(t.working_capital),
         depreciation_total_usd=float(df['Depreciation [MM$]'].sum())*1e6,

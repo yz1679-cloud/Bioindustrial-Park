@@ -48,15 +48,17 @@ COST_TYPES = {
     "Ca(OH)2": "Materials",
     "Process water": "Materials",
     "Sargassum feedstock (0 in baseline)": "Materials",
-    "Natural gas, U2 furnace": "Utilities",
+    "Direct-fired natural gas": "Utilities",
     "LP steam (agent price)": "Utilities",
     "Cooling water (agent price)": "Utilities",
     "Electricity": "Utilities",
     "Neutralization (H2SO4)": "Waste treatment and disposal",
+    lca._LEACHATE_NEUTRALIZATION: "Waste treatment and disposal",
     "Wastewater treatment": "Waste treatment and disposal",
     "ATT char disposal": "Waste treatment and disposal",
     "Salt cake disposal": "Waste treatment and disposal",
     "CaCO3 cake disposal": "Waste treatment and disposal",
+    "Roaster carbonate disposal": "Waste treatment and disposal",
     "CaCO3 byproduct sales": "Coproduct revenue",
     "REE reagents (HCl, oxalic acid)": "Materials",
     "REE product sales": "Coproduct revenue",
@@ -75,11 +77,13 @@ _AREAS = {
     "W2": "F2 washing and refiltration", "F2R": "F2 washing and refiltration",
     "W1": "F1 washing and refiltration", "F1R": "F1 washing and refiltration",
     "C1": "Causticization (C1)", "F2": "CaCO3 filtration (F2)", "SP1": "Liquor split (SP1)",
-    "D2": "CaCO3 cake drying (D2, D3)", "D3": "CaCO3 cake drying (D2, D3)", "RS1": "Residue split (RS1)",
+    "D2": "CaCO3 cake drying (D2)", "RS1": "Residue split (RS1)",
     "LC1": "HCl leaching tank (LC1)", "LC2": "Oxalic acid precipitation tank (LC2)",
     "RO1": "REE oxalate roaster (RO1)", "XL1": "Salt crystallizer (XL1)", "HXN": "Heat exchanger network (HXN)",
+    "RO1C": "Roaster exhaust carbonation (RO1C)",
     "EC1": "NaOH evaporation (EC1)",
-    "SCRUB": "CO2 scrubber and filter (SCRUB, F3)", "F3": "CO2 scrubber and filter (SCRUB, F3)",
+    "SCRUB": "Hot CO2 capture (SCRUB, F3, SC3)", "F3": "Hot CO2 capture (SCRUB, F3, SC3)",
+    "SC3": "Hot CO2 capture (SCRUB, F3, SC3)",
     "FCI": "Floating process CAPEX adjustment (FCI factor)", "WHR": "Marine waste heat recovery (WHR)",
 }
 
@@ -90,11 +94,12 @@ def _cost_group(item, category):
         return "Fixed operating cost (4 % FCI)"
     for prefix, group in (("NaOH", "NaOH makeup"), ("Ca(OH)2", "Ca(OH)2"), ("Process water", "Process water"),
                           ("Sargassum", "Sargassum feedstock (0 in baseline)"),
-                          ("Utility: natural_gas", "Natural gas, U2 furnace"),
-                          ("Natural gas", "Natural gas, U2 furnace"),
+                          ("Utility: natural_gas", "Direct-fired natural gas"),
+                          ("Natural gas", "Direct-fired natural gas"),
                           ("Utility: low_pressure_steam", "LP steam (agent price)"),
                           ("Utility: cooling_water", "Cooling water (agent price)"),
-                          ("Electricity", "Electricity"), ("Purge neutralization", "Neutralization (H2SO4)"),
+                           ("Electricity", "Electricity"), ("Purge neutralization", "Neutralization (H2SO4)"),
+                           (lca._LEACHATE_NEUTRALIZATION, lca._LEACHATE_NEUTRALIZATION),
                           ("CaCO3 sales", "CaCO3 byproduct sales"),
                           ("REE product sales", "REE product sales"),
                           ("HCl", "REE reagents (HCl, oxalic acid)"), ("Oxalic acid", "REE reagents (HCl, oxalic acid)"),
@@ -108,6 +113,8 @@ def _cost_group(item, category):
         return "CaCO3 cake disposal"
     if item == "Disposal: salt_cake":
         return "Salt cake disposal"
+    if item == "Disposal: roaster_capture_residue":
+        return "Roaster carbonate disposal"
     if item.startswith("Disposal: "):
         return "ATT char disposal" if item.split(": ")[1] in solid else "Wastewater treatment"
     raise KeyError(item)
@@ -289,7 +296,7 @@ def _build(case, spec, sys, caco3_price=None, tea_kwargs=None):
                    GWP_without_storage_credit_kgCO2e_per_kg_H2=gwp_total - stored_net,
                    description=spec["label"],
                    fresh_NaOH_t_per_yr=float(inv._streams(sys)["fresh_naoh_solid"].imass["NaOH"]) * sys.operating_hours / 1e3,
-                   Ca_OH_2_used_t_per_yr=sum(float(inv._streams(sys)[ID].imass["CaOH2"]) for ID in ("lime", "scrubber_lime")
+                    Ca_OH_2_used_t_per_yr=sum(float(inv._streams(sys)[ID].imass["CaOH2"]) for ID in lca._LIME_FEED_IDS
                                              if ID in inv._streams(sys)) * sys.operating_hours / 1e3,
                    dry_feed_t_per_day=dry * 24 / 1e3,
                    MSP_USD_per_kg_H2=result["msp"], GWP_kgCO2e_per_kg_H2=gwp_total,

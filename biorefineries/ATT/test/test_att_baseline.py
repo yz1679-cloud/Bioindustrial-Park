@@ -4,7 +4,7 @@ Key metrics of the ATT scenarios (S1, S2; add S3 and later ones as new entries b
 Baseline assumptions (data/*.yaml): presscake feed, NaOH 1 kg/kg dry, Ni-CatATT 1:1 gas yields, lumped residue (ATT
 char), 88 % causticization, F2 washing with the excess condensate as wash water and the wash liquor recycled to the
 dissolver, F1 washing of the residue cake (1 kg water/kg dry cake, liquor combined with the carbonate solution; the
-washed residue has a net price of 0, assumed to be taken as a sorbent), both CaCO3 cakes dried to 1 wt % moisture (D2, D3), free
+washed residue has a net price of 0, assumed to be taken as a sorbent), F2 cake dried to 1 wt % moisture in D2, dry capture solids cooled in SC3, free
 waste carbide lime of an
 acetylene plant (a paste with CaCO3 and inert mineral impurities), waste-lime CO2 scrubber, no PSA, both CaCO3 cakes
 SOLD at 100 USD/t of CaCO3 (assumed; the non-CaCO3 mass is disposed), the REE recovery (HCl leach, oxalate precipitation,
@@ -44,38 +44,27 @@ ALL_WHR = ("jacket", "scavenge", "exhaust")
 
 # ---- S1 (analyses/breakdown.build_att_breakdown("att_s1")) ----------------------------------------------------
 S1_METRICS = {
-    # 25% dry ash and 60% TREE recovery from dry presscake.
-    # REE-on GWP pins include upstream emissions from fresh NaOH supplied to LC1.
-    # C1 at 70 C; equilibrium heat recovery and original utility efficiencies;
-    # virtual sensible carriers remain liquid and EC1 uses exact enthalpy.
-    # Fresh makeup is now 50 wt% aqueous NaOH. Its water and existing
-    # aqueous enthalpy reference change heating, evaporation and loop
-    # entrainment; cost/GWP remain per kg effective NaOH. Pins refreshed
-    # from results/naoh_solution/check_values.json; tolerances unchanged.
-    # UCLA hot capture: wet lime enters at 500 C before gas cooling; F3 is
-    # a gas-solid separator, SC3 replaces D3, and dry lime is 92% CaOH2/8%
-    # inerts. Reported pins: results/high_temperature_capture/updated.json.
-    # Cost/inventory changes move MSP, GWP, FCI and AOC; tolerances unchanged.
-    "MSP_USD_per_kg_H2": 1.83227052,
-    # GREET1 2025 factors only; unchanged process quantities and TEA.
-    "GWP_kgCO2e_per_kg_H2": 16.91528178,
-    "FCI_MUSD": 15.09494404,
-    "AOC_MUSD_per_yr": 4.01871708,
+    # Filtering before LC2 reduces precipitated calcium, kiln duty and lime
+    # demand, and sends excess oxalate to off-site neutralization and oxidation.
+    "MSP_USD_per_kg_H2": 2.44518749,
+    "GWP_kgCO2e_per_kg_H2": 18.89315749,
+    "FCI_MUSD": 15.37435478,
+    "AOC_MUSD_per_yr": 5.98120614,
     "H2_t_per_yr": 3260.96320,
-    "fresh_NaOH_t_per_yr": 3909.10783,
-    "Ca_OH_2_used_t_per_yr": 47258.16720,
-    "U2_heat_duty_MJ_per_kg_dry": 9.67647474,
+    "fresh_NaOH_t_per_yr": 3883.85377,
+    "Ca_OH_2_used_t_per_yr": 49100.51399,
+    "U2_heat_duty_MJ_per_kg_dry": 9.67800187,
     "dry_feed_t_per_day": 120.7001,
 }
-S1_STORED_CARBON_CREDIT = -8.46734421        # kg CO2e per kg H2, in the net GWP
-S1_GWP_WITHOUT_CREDIT = 25.38262599  # Hot capture; GREET factors and storage credit unchanged
+S1_STORED_CARBON_CREDIT = -8.46782517        # kg CO2e per kg H2, in the net GWP
+S1_GWP_WITHOUT_CREDIT = 27.36098267
 
 # ---- S2 (analyses/marine_tea.evaluate_case; the S1 process with the S2 TEA and heat-recovery accounting) -------
 S2_WHR_UTILIZED_KW = 1819.05804704
 # (engine sources, MSP, GWP, FCI [USD]); 7920 h underway
 S2_CASES = {
-    "no WHR": (2.09896892, 16.91528178, 18868680.04),
-    "all WHR": (2.04383663, 15.63393189, 19758454.48),
+    "no WHR": (2.73774292, 18.68585982, 19874127.61),
+    "all WHR": (2.68261063, 17.40450993, 20763902.04),
 }
 
 
@@ -96,7 +85,7 @@ class TestATTS1(unittest.TestCase):
             close(self, self.s[key], expected, key, HEAT_RTOL if key in HEAT_DEPENDENT else RTOL)
 
 
-    def test_all_landfilled_carbon_is_credited(self):
+    def test_storage_credit_for_eligible_biogenic_carbon(self):
         g = self.t["GWP_by_contributor"]
         credit = float(g.loc[g["stage"] == "Stored biogenic carbon", "kgCO2e_per_kg_H2"].sum())
         close(self, credit, S1_STORED_CARBON_CREDIT, "stored carbon credit")

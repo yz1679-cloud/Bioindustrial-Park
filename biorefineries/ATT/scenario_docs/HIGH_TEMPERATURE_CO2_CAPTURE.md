@@ -10,21 +10,19 @@ are unchanged. D3, wet filtration, SF, the filtrate recycle and exclusive
 scrubbing makeup water are removed because there is no wet cake to dewater
 or dry. No separate lime pre-drying is introduced.
 
-The bed operates at 500 C. Capture remains 99% of incoming CO2, with 1.1
-mol Ca(OH)2 supplied per mol captured CO2; Ca(OH)2 conversion therefore
-remains 1/1.1. The net reaction is Ca(OH)2 + CO2 -> CaCO3 + H2O. The
-fixed-conversion reaction is an engineering model transferred to high
-temperature, not an experimentally validated reaction mechanism. No
-Ca(OH)2 decomposition or new kinetics are included. Capture, particle
-collection and residence time require experimental validation.
+U2 delivers gas at 500 C. SCRUB solves for a common adiabatic outlet
+temperature for the gas and solids. Capture remains 99% of incoming CO2,
+with 1.1 mol Ca(OH)2 supplied per mol captured CO2. Ca(OH)2 conversion is
+therefore 1/1.1. The model uses the net reaction Ca(OH)2 + CO2 -> CaCO3 + H2O.
+These fixed conversions at the calculated outlet temperature are engineering
+assumptions pending experimental validation. Particle collection and
+residence time also require validation.
 
-The specified waste lime has 40 wt% water; its dry solids are 92 wt%
-Ca(OH)2 and 8 wt% inert minerals. This replaces the former 4 wt% CaCO3
-and 4 wt% inert split. The single shared lime definition applies to both
-existing lime users; C1 stoichiometry, conversion and dosing are unchanged.
-Consequently, the comparison includes the directly affected carbonate
-coproduct revenue, inert disposal and GCC displacement inventory as well
-as the change in gas treatment. It is not a sequence-only comparison.
+The restored shared lime basis is 40 wt% water and dry solids containing
+92 wt% Ca(OH)2, 4 wt% CaCO3 and 4 wt% inert minerals. The as-received paste
+contains 55.2 wt% Ca(OH)2, 2.4 wt% CaCO3 and 2.4 wt% inert minerals. SCRUB
+and C1 dose against active Ca(OH)2. The model tracks the incoming CaCO3 in
+the coproduct and the inert minerals in the non-saleable portion.
 
 All incoming gas moisture, lime moisture and carbonation water leave SCRUB
 as vapor. Dry solids retain no free water at the specified bed conditions;
@@ -35,34 +33,35 @@ U3D removed water retains its existing disposition. SC3 cools dry solids
 to 70 C, the former D3 product-temperature basis, without changing their
 composition or adding a drying operation.
 
-SCRUB process heat equals Hnet(out) minus Hnet(in). Formation enthalpy,
-lime heating, liquid-water sensible heat, vaporization and vapor sensible
-heat are included once. Diagnostic heat components sum to this net duty;
-they are not separate utilities. No thermal self-sufficiency is imposed.
-The existing downstream heat-loss allowance applies to positive heating.
-SC3 duty is the dry-solids enthalpy change. U3HX and U3C use their existing
-thermodynamic models with the revised gas inventory.
+SCRUB solves Hnet(out) = Hnet(in) at inlet gas pressure using the prescribed
+gas and solid flows. Formation enthalpy, dry-lime heating, liquid-water
+sensible heat, vaporization and vapor sensible heat enter once. The model
+checks the water partial pressure against saturation before dry separation.
+SCRUB has zero external heating and cooling. F3 passes the solved phase
+temperatures to SC3 and U3HX. SC3 duty is the dry-solids enthalpy change.
+U3HX and U3C use their existing thermodynamic models on the revised gas state.
 
-The HXN algorithm, minimum approach and S2/S3 external waste-heat assumptions
-are unchanged. Auxiliary H2 caloric carriers allow high-temperature duties
-to enter the existing equilibrium HXN without attempting a solids flash
-or using liquid water above its critical temperature. These carriers are
-virtual and create no process feed, product, H2 demand or LCA burden. A
-1 K numerical span represents the bed's isothermal net duty, above the
-bed temperature for a sink and below it for a source. A 1e-6 mol/mol trace
-of virtual water supports the equilibrium solver and stays vapor. SC3
-uses a sensible gas carrier over its actual temperature interval, scaled
-to the actual solids enthalpy change. Its intermediate heat-capacity
-profile is an approximation. The integrated network checks enthalpy and
-temperature feasibility on these carriers; detailed solids-side exchanger
-design remains unavailable. External heat displaces only the existing
-eligible sinks; it is not assigned automatically to the capture bed.
+The HXN receives the revised U3HX and SC3 cooling duties. SC3 uses a
+virtual H2 caloric carrier over its actual temperature interval, scaled
+to the solids enthalpy change. A 1e-6 mol/mol trace of virtual water supports
+the equilibrium solver and stays vapor. The carrier's intermediate heat
+capacity approximates the solids profile. External heat displaces only the
+existing eligible sinks. RO1 retains its implicit heat recovery, 900 C
+roasting, 200 C exhaust and 90 C solids, and remains outside the HXN.
+
+The HXN groups heat recipients whose target temperatures agree within
+1e-6 K. Isothermal loads take priority within a group, so the D0 latent
+load precedes C1 sensible heating at their shared target. Unit identifiers
+resolve the remaining ties. The network retains the existing 10 K minimum
+approach and serial matching method. RO1 fossil CO2 is counted from the
+modeled oxalate carbon converted during roasting, separate from the
+cradle-to-gate oxalic acid supply factor.
 
 SCRUB costing uses a vertical vessel with the former 0.5 h contact time
 transferred to solids holdup. Density, fill fraction, aspect ratio and hot
 alloy factor reuse the existing U2 engineering basis. Wall weight uses
-SS316 density with the existing Inconel-600 cost factor. The auxiliary
-heating/cooling cost uses the existing BioSTEAM correlations. F3 uses native
+SS316 density with the existing Inconel-600 cost factor. The adiabatic bed
+has no furnace or utility exchanger allowance. F3 uses native
 vertical Flash gas-disengagement/shell sizing with zero liquid holdup and
 surge time and the same hot alloy cost allowance. It is an ideal gas-solid
 separator with complete solids recovery, preserving the original solids
@@ -89,18 +88,16 @@ emission factors and credit methodologies are unchanged. No regulatory
 research, sensitivity analysis, optimization or comprehensive-report
 regeneration is part of this change.
 
-Generated results, heat/utility and TEA/LCA comparison tables, supplemental
-CCS/incentive comparison, stream compositions, equipment and balance audits:
-results/high_temperature_capture/capture_comparison.html and
-results/high_temperature_capture/capture_comparison.xlsx. Full original and
-updated snapshots and the frozen supplemental inputs are in that folder.
-These supersede the wet-capture configuration for this comparison only;
-the existing comprehensive report has deliberately not been regenerated.
+Run `python -m biorefineries.ATT.analyses.capture_comparison --stage adiabatic`
+to write the six-case comparison and CCS results in `results/adiabatic_capture/`.
+The primary baseline is the frozen isothermal snapshot in
+`results/high_temperature_capture/updated.json`. The historical comparison
+also uses its `original.json` wet-capture snapshot. Main GWP100 includes
+the existing GCC and REO displacement. The potential beach-decomposition
+case applies the existing beach credit to that same basis.
 
 Implementation: units/_att.py contains SCRUB, F3 and SC3; system.py connects
 the revised train; data/att.yaml contains the capture, lime and stream bases.
-analyses/heat_duty.py includes positive capture heating and analyses/tea.py
-handles removal of the exclusive wet-scrubbing water feed. The comparison
-runner and its default destination are analyses/capture_comparison.py and
-analyses/paths.py. Physical checks are in test/test_att_hot_capture.py and
-the affected reported-result pins are in test/test_att_baseline.py.
+The comparison runner is analyses/capture_comparison.py. Physical checks
+are in test/test_att_hot_capture.py and the reported-result pins are in
+test/test_att_baseline.py.

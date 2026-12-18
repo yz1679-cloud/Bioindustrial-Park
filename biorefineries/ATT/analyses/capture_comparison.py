@@ -1,7 +1,8 @@
 """Frozen before/after comparison for the UCLA high-temperature capture change.
 
 Run ``--stage original`` before changing the model, then ``--stage updated``.
-Only this comparison's files under results/high_temperature_capture are written.
+Run ``--stage adiabatic`` to compare with the saved isothermal model and
+retain the original wet-capture results for the key metrics.
 Existing scenario, DCF, heat integration, LCA and CCS methods are reused.
 """
 import argparse
@@ -83,7 +84,7 @@ def collect(ccs_inputs):
         process['marine_whr'], process['industrial_whr'] = mw, industrial
         burner = float(inv._NG['burner_efficiency'])
         boiler = float(inv._LCA['steam_boiler_efficiency'])
-        gross_fired = utility['U2 natural gas: fuel input (LHV)']*dry/3.6
+        gross_fired = utility['Direct-fired natural gas: fuel input (LHV)']*dry/3.6
         gross_boiler = utility['LP steam: boiler natural gas (LHV)']*dry/3.6
         offset = inv.get_att_tail_gas_offset(sys)['offset_MJph']/3.6
         for scenario, summary, steam_whr, fired_whr, auxiliary in (
@@ -115,14 +116,13 @@ def collect(ccs_inputs):
                        cooling_kW=utility['Cooling water: heat removed']*dry/3.6,
                        cooling_water_kgph=utility['Cooling water: circulation']*dry,
                        fresh_process_water_kgph=sum(float(s.imass['Water']) for s in sys.feeds
-                           if s.ID in ('dissolution_water','f2_wash_water','f1_wash_water','scrubber_makeup_water')),
+                           if s.ID in ('dissolution_water','f2_wash_water','f1_wash_water')),
                        recovered_gas_water_kgph=sum(float(streams[ID].imass['Water']) for ID in
                                                    ('u3_condensate', 'u3_dryer_removed_water')),
                        capture_net_process_kW=process['units']['SCRUB']['process_duty_kW'],
                        gas_cooling_process_kW=process['units']['U3HX']['process_duty_kW'],
                        flash_process_kW=process['units']['U3C']['process_duty_kW'],
-                       capture_solids_conditioning_kW=sum(process['units'][ID]['process_duty_kW']
-                                                         for ID in ('D3','SC3') if ID in units))
+                       capture_solids_conditioning_kW=process['units']['SC3']['process_duty_kW'])
             result['cases'].append(row)
             print(f'{scenario} REO={enabled}: MSP={row["MSP_USD_per_kg_H2"]:.8f}, GWP={row["GWP_kgCO2e_per_kg_H2"]:.8f}', flush=True)
             if scenario == 'S3':
@@ -166,6 +166,60 @@ TEA_METRICS = {
     'AOC_MUSD_per_yr': ('Net annual operating cost, after coproduct revenue', 'million USD/year'),
 }
 
+ADIABATIC_HEAT_METRICS = {
+    'capture_outlet_C': ('SCRUB outlet temperature (gas and solids)', '°C'),
+    'capture_external_heat_kW': ('SCRUB external heating', 'kW utility'),
+    'capture_external_cooling_kW': ('SCRUB external cooling', 'kW removed'),
+    'net_external_heating_kW': ('Net external heating after HXN and WHR', 'kW utility'),
+    **HEAT_METRICS,
+}
+ADIABATIC_TEA_METRICS = {
+    **TEA_METRICS,
+    'main_CI_kgCO2e_per_kg_H2': ('Net GWP100 with GCC/REO displacement, before beach avoidance', 'kg CO2e/kg H2'),
+    'GWP_with_beach_kgCO2e_per_kg_H2': ('GWP100 with potential beach decomposition avoidance', 'kg CO2e/kg H2'),
+    'gross_OPEX_MUSD_per_yr': ('Gross operating cost before coproduct revenue', 'million USD/year'),
+    'carbonate_production_t_per_yr': ('CaCO3 coproduct production', 't/year'),
+    'carbonate_revenue_USD_per_yr': ('CaCO3 coproduct revenue', 'USD/year'),
+    'solid_disposal_USD_per_yr': ('Solid waste disposal, including carbonate cake impurities', 'USD/year'),
+    'H2_kgph': ('H2 component production', 'kg/h'),
+}
+
+
+def add_refinement_metrics(snapshot):
+    """Extend saved case ledgers from their own flows, without re-simulation."""
+    import biosteam as bst
+    from .._chemicals import create_chemicals
+    from . import avoided_emissions, inventory, tea
+
+    create_chemicals(include_att=True)
+    prices = tea._T['prices']
+    for flag, process in snapshot['process'].items():
+        streams = process['streams']
+        feed = bst.Stream(None, units='kg/hr', **streams['att_sargassum_feed']['components_kgph'])
+        beach = avoided_emissions.decomposition_emissions(feed)['avoided_co2e_kg']
+        roasting = streams.get('ree_product', {}).get('components_kgph', {})
+        reo_revenue_per_hour = roasting.get('REO', 0.) * prices['REO']['value']
+        base = process['summary']
+        capture = process['units']['SCRUB']['utility_duty_kW']
+        for case in snapshot['cases']:
+            if str(case['ree_enabled']) != flag:
+                continue
+            hours = case['operating_hours']
+            carbonate_revenue = base['CaCO3_sales_revenue_USD_per_yr']
+            solid_disposal = (base['CaCO3_cake_disposal_USD_per_yr']
+                              - streams['salt_cake']['mass_kgph'] * hours * prices['disposal_solid']['value']
+                              - streams['att_char']['mass_kgph'] * hours * min(0., prices['att_char']['value']))
+            case.update(capture_outlet_C=streams['u3_scrubbed_gas']['T_K'] - 273.15,
+                        capture_external_heat_kW=max(0., capture), capture_external_cooling_kW=max(0., -capture),
+                        net_external_heating_kW=case['fired_NG_LHV_kW'] * inventory._NG['burner_efficiency']
+                        + case['purchased_LP_steam_kW'],
+                        GWP_with_beach_kgCO2e_per_kg_H2=case['main_CI_kgCO2e_per_kg_H2'] - beach / case['H2_kgph'],
+                        carbonate_production_t_per_yr=base['CaCO3_recovered_t_per_yr'],
+                        carbonate_revenue_USD_per_yr=carbonate_revenue,
+                        solid_disposal_USD_per_yr=solid_disposal,
+                        gross_OPEX_MUSD_per_yr=case['AOC_MUSD_per_yr']
+                        + (carbonate_revenue + reo_revenue_per_hour * hours) / 1e6)
+
 
 def comparison_rows(original, updated, metrics):
     old = {(r['scenario'], r['ree_enabled']): r for r in original['cases']}
@@ -176,13 +230,14 @@ def comparison_rows(original, updated, metrics):
             a, b = before[key], r[key]
             rows.append(dict(scenario=r['scenario'], REO='On' if r['ree_enabled'] else 'Off',
                 metric=label, unit=unit, original=a, updated=b, change=b-a,
-                percent_change=100*(b-a)/abs(a) if abs(a)>1e-9 else None))
+                percent_change=100*(b-a)/abs(a) if abs(a)>1e-9 and unit!='°C' else None))
     return rows
 
 
-def write_comparison(out, original, updated):
-    heat = comparison_rows(original, updated, HEAT_METRICS)
-    economics = comparison_rows(original, updated, TEA_METRICS)
+def write_comparison(out, original, updated, wet_reference=None):
+    adiabatic = wet_reference is not None
+    heat = comparison_rows(original, updated, ADIABATIC_HEAT_METRICS if adiabatic else HEAT_METRICS)
+    economics = comparison_rows(original, updated, ADIABATIC_TEA_METRICS if adiabatic else TEA_METRICS)
     mass = []
     for enabled in ('False', 'True'):
         for ID in ('att_gas', 'scrubber_lime', 'u3_scrubbed_gas', 'scrubber_cake',
@@ -217,6 +272,18 @@ def write_comparison(out, original, updated):
                 levelized_credit_USD_per_kg_H2=p.get('levelized', 0.),
                 credit_45V_tier=r['policies']['45V']['tier'] if policy=='45V' else None,
                 credit_45Q_USD_per_t=r['policies']['45Q']['rate'] if policy=='45Q' else None))
+    history = []
+    if adiabatic:
+        key_metrics = {'internal_heat_recovery_kW': HEAT_METRICS['internal_heat_recovery_kW'],
+                       'external_waste_heat_kW': HEAT_METRICS['external_waste_heat_kW'], **{
+                           key: ADIABATIC_TEA_METRICS[key] for key in (
+                               'MSP_USD_per_kg_H2', 'GWP_kgCO2e_per_kg_H2', 'main_CI_kgCO2e_per_kg_H2',
+                               'GWP_with_beach_kgCO2e_per_kg_H2')}}
+        wet = comparison_rows(wet_reference, updated, key_metrics)
+        isothermal = comparison_rows(original, updated, key_metrics)
+        history = [dict(scenario=a['scenario'], REO=a['REO'], metric=a['metric'], unit=a['unit'],
+                        wet_capture=a['original'], isothermal_capture=b['original'], adiabatic_capture=a['updated'],
+                        change_vs_wet=a['change']) for a,b in zip(wet,isothermal)]
     checks = []
     for enabled in ('False','True'):
         a, b = original['process'][enabled], updated['process'][enabled]
@@ -234,6 +301,21 @@ def write_comparison(out, original, updated):
                               passed=abs(row['unexplained_MJ_per_kg_dry'])<1e-7))
         water = next(x['kg_per_kg_dry'] for x in b['water'] if x['group']=='check')
         checks.append(dict(REO=enabled, check='Water residual kg/kg dry', value=water, passed=abs(water)<1e-8))
+        if adiabatic:
+            snapshots = b['streams']
+            gas, solids = (snapshots[k] for k in ('u3_scrubbed_gas','capture_hot_solids'))
+            inlet, lime = (snapshots[k] for k in ('att_gas','scrubber_lime'))
+            capture = b['units']['SCRUB']
+            checks.extend([
+                dict(REO=enabled, check='Zero bed utility and common gas and dry solids outlet temperature',
+                     passed=(capture['utility_duty_kW']==0. and gas['phase']=='g' and solids['phase']=='s'
+                             and solids['components_kgph'].get('Water',0.)==0. and gas['T_K']==solids['T_K'])),
+                dict(REO=enabled, check='U2 gas outlet remains at 500 °C', passed=abs(inlet['T_K']-773.15)<1e-8),
+                dict(REO=enabled, check='Stream balance confirms capture of 99% of inlet CO2',
+                     passed=abs(gas['components_kgph']['CarbonDioxide']/inlet['components_kgph']['CarbonDioxide']-.01)<1e-10),
+                dict(REO=enabled, check='Ca(OH)2 conversion equals 1/1.1',
+                     passed=abs(1.-solids['components_kgph']['CaOH2']/lime['components_kgph']['CaOH2']-1./1.1)<1e-10),
+            ])
     for path, old_hash in original['provenance']['sha256'].items():
         if path.startswith('data') and Path(path).name != 'att.yaml':
             checks.append(dict(check='Unchanged '+path,
@@ -246,8 +328,11 @@ def write_comparison(out, original, updated):
     from openpyxl import Workbook
     book = Workbook()
     book.remove(book.active)
-    for name, rows in (('Table 1 Heat utilities', heat), ('Table 2 TEA LCA', economics),
-                       ('Table 3 Supplemental', supplemental), ('Table 4 Mass inventory', mass)):
+    tables = [('Table 1 Heat utilities', heat), ('Table 2 TEA LCA', economics),
+              ('Table 3 Supplemental', supplemental), ('Table 4 Mass inventory', mass)]
+    if history:
+        tables.append(('Table 5 Historical context', history))
+    for name, rows in tables:
         columns = list(rows[0])
         with (out/(name.split()[1]+'_comparison.csv')).open('w', newline='', encoding='utf-8-sig') as file:
             writer = csv.DictWriter(file, columns)
@@ -270,26 +355,44 @@ def write_comparison(out, original, updated):
     note = (ATT_ROOT/'scenario_docs'/'HIGH_TEMPERATURE_CO2_CAPTURE.md').read_text(encoding='utf-8')
     html = '<!doctype html><html><head><meta charset="utf-8"><title>ATT high-temperature capture comparison</title><style>'
     html += 'body{font:15px system-ui;margin:2rem;color:#162832}table{border-collapse:collapse;margin:1rem 0;font-size:13px}td,th{border:1px solid #ccd5db;padding:.45rem;text-align:right}th{background:#e6f0ed}pre{white-space:pre-wrap;font:inherit;max-width:95ch}h2{margin-top:2rem}</style></head><body>'
-    html += '<h1>ATT high-temperature CO2 capture</h1><p>Original commit: '+original['provenance']['commit']+'</p>'
+    html += '<h1>ATT high-temperature CO2 capture</h1><p>Immediate baseline commit: '+original['provenance']['commit']+'</p>'
+    if adiabatic:
+        html += '<p>The comparison columns original and updated mean isothermal and adiabatic SCRUB. The historical table also shows the wet-capture model at commit '+wet_reference['provenance']['commit']+'.</p>'
     html += '<p>Matched environment; original model simulated before changes. Positive process duty adds heat; negative removes heat. Recovery and fuel consumption are positive magnitudes. HXN recovery is process-side; purchased steam is utility-side; gas is LHV fuel. Changes = updated minus original. Percent = change / absolute original; omitted for zero baselines.</p>'
-    html += '<p>Process GWP retains the existing storage credit. Main CI also includes the existing GCC/REO displacement; supplemental CCS uses this main CI as in the documented method. Beach-decomposition credits are excluded.</p>'
+    html += '<p>Process GWP retains the existing storage credit. Main CI adds existing GCC/REO displacement. The potential beach avoidance column applies the existing beach model to main CI. Supplemental CCS uses main CI before beach avoidance.</p>'
     html += '<h2>Engineering basis and limitations</h2><pre>'+escape(note)+'</pre>'
-    html += '<h2>Why the results change</h2><p>Upstream capture sends lime moisture and carbonation water through gas heat recovery and condensation, removes the wet filter and D3 steam demand, and adds a hot-bed duty and dry-solids cooler. Internal heat matching and residual cooling are recalculated from the changed profiles. The specified lime composition also replaces incoming CaCO3 with inert solids in both lime feeds: saleable carbonate and its GCC displacement decrease while impurity disposal changes. MSP reflects the revised equipment, utilities, disposal and coproduct revenue; GWP reflects the revised fuel, electricity and water inventories under unchanged factors and credit rules. S2 and S3 retain their existing source limits and eligible heat sinks.</p>'
+    if adiabatic:
+        html += '<p>Heat from the U2 gas and carbonation supplies the wet-lime duty. The lower F3 inlet temperature changes the sensible heat available at U3HX and SC3. With REO on, network rematching also shifts compressor heat away from D0 and reduces the U3HX duty recovered at D0. The lower network recovery raises purchased steam and GWP in that case. Restored lime carbonate increases saleable CaCO3 and reduces impurity disposal.</p>'
     html += '<h2>Table 1. Heat balance and utilities</h2>'+table(heat)
     html += '<h2>Table 2. TEA and LCA</h2>'+table(economics)
     html += '<h2>Table 3. Supplemental CCS and incentives</h2><p>MSP: USD/kg H2; GWP and CI: kg CO2e/kg H2. Incentives are mutually exclusive. Existing policy eligibility assumptions retained; tier and eligible storage recalculated.</p>'+table(supplemental)
-    html += '<h2>Affected stream inventory</h2><p>The physical process is shared by S1, S2 and S3; the two REO configurations are listed separately. u3_scrubbed_gas is the original cold scrubber outlet or the updated hot F3 gas outlet.</p>'+table(mass)
+    html += '<h2>Affected stream inventory</h2><p>The physical process is shared by S1, S2 and S3 for each REO configuration.</p>'+table(mass)
+    if history:
+        html += '<h2>Historical wet, isothermal and adiabatic results</h2>'+table(history)
     html += '<h2>Verification</h2><p>All comparison checks passed; see checks.json and the two snapshots for mass, element, water, energy and HXN audits, stream compositions, equipment design and utility ledgers.</p></body></html>'
     (out/'capture_comparison.html').write_text(html, encoding='utf-8')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stage', choices=('original','updated'), required=True)
+    parser.add_argument('--stage', choices=('original','updated','adiabatic'), required=True)
     parser.add_argument('--ccs-inputs', type=Path)
     args = parser.parse_args()
     out = output_dir('capture_comparison')
     out.mkdir(parents=True, exist_ok=True)
+    if args.stage == 'adiabatic':
+        isothermal = json.loads((out/'updated.json').read_text(encoding='utf-8'))
+        wet = json.loads((out/'original.json').read_text(encoding='utf-8'))
+        source = json.loads((out/'ccs_inputs.json').read_text(encoding='utf-8'))
+        warnings.filterwarnings('ignore')
+        data = collect(source)
+        for snapshot in (wet, isothermal, data):
+            add_refinement_metrics(snapshot)
+        out = output_dir('adiabatic_capture')
+        out.mkdir(parents=True, exist_ok=True)
+        (out/'updated.json').write_text(json.dumps(data, indent=2, default=_json_default), encoding='utf-8')
+        write_comparison(out, isothermal, data, wet_reference=wet)
+        return
     if args.stage == 'original':
         if args.ccs_inputs is None:
             parser.error('--ccs-inputs is required for the original run')

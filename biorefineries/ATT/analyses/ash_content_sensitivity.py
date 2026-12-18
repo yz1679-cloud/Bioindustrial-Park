@@ -247,7 +247,7 @@ def _worker(ash, ree):
         m[f'organic_{element}_mol_per_kg_DAF'] = u2._organic_atoms_kmolph.get(element, 0.)*1000/m['DAF_kgph']
     m['fresh_water_kgph'] = sum(float(s.imass['Water']) for s in system.feeds if
                                      s.ID in ('dissolution_water', 'f1_wash_water', 'f2_wash_water',
-                                              'scrubber_makeup_water', 'leach_water'))
+                                              'leach_water'))
     m['condensate_recycled_kgph'] = sum(float(streams[k].imass['Water']) for k in
         ('condensate_to_D1', 'condensate_to_wash', 'condensate_to_f1_wash', 'condensate_to_leach') if k in streams)
     m['REO_product_kgph'] = float(streams['ree_product'].imass['REO']) if ree else 0.

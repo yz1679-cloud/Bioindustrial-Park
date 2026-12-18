@@ -79,8 +79,9 @@ prices:   # USD per kg of stream unless noted (per wet kg for the Sargassum feed
   process_water:
     value: 0.000441
     source: "0.0002 USD/lb (Humbird et al. 2011), biorefineries/lactic and HP process settings"
-  wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor]
-  solid_waste_streams: [att_char, scrubber_cake, salt_cake]
+  wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor, spent_leachate,
+                       cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
+  solid_waste_streams: [att_char, scrubber_cake, salt_cake, roaster_capture_residue]
   # Streams priced at disposal_wastewater / disposal_solid above (negative = cost).
   offgas: 0.0              # no sale price; its fuel value is credited as natural gas displaced in the U2 burner (voc item)
   natural_gas_note: "BioSTEAM default natural_gas agent price (USD/kmol CH4) converted to USD/MJ LHV and applied to fuel = U2 duty / burner efficiency 0.90 (same basis as the LCA)."
@@ -158,11 +159,9 @@ limitations:
 stream_prices:
   att_sargassum_feed: "prices.sargassum (0). Waste biomass assumed delivered free to the plant gate; collection and transport are not costed. Reference costs: beach cleanup 19-85 USD/m3 wet (Rodriguez-Martinez et al. 2023); a Saint-Martin contract of 22.50 EUR/t for collection and transport to a landfill (news report, Daily Herald, secondary source)."
   dryer_air: "Ambient drying air, price 0."
-  scrubber_dryer_air: "Ambient drying air, price 0."
   caco3_dryer_air: "Ambient drying air, price 0."
   roaster_air: "Ambient combustion air of the REE roaster, price 0."
   dryer_backup_fuel: "Backup fuel port of the drum dryer (steam heated): zero flow in the baseline, price 0."
-  scrubber_dryer_backup_fuel: "Backup fuel port of the drum dryer: zero flow in the baseline, price 0."
   caco3_dryer_backup_fuel: "Backup fuel port of the drum dryer: zero flow in the baseline, price 0."
   u3_tail_gas: "Port for PSA tail gas burned in U2: zero without a PSA; with a PSA its fuel value is credited as natural gas displaced (voc item), not as a price."
   fresh_naoh_solid: "Historical ID: 50 wt% aqueous NaOH. prices.NaOH per kg effective NaOH; 0.2025 USD/kg solution. Price source/form remains to be verified."
@@ -171,9 +170,7 @@ stream_prices:
   dissolution_water: "prices.process_water (Humbird et al. 2011)."
   f1_wash_water: "prices.process_water (Humbird et al. 2011); zero flow in the baseline because condensate is used."
   f2_wash_water: "prices.process_water (Humbird et al. 2011); zero flow in the baseline because condensate is used."
-  scrubber_makeup_water: "prices.process_water (Humbird et al. 2011)."
-  leach_water: "prices.process_water (Humbird et al. 2011); zero flow in the baseline because condensate is used."
-  leachate_naoh: "50 wt% aqueous NaOH; prices.NaOH per kg effective NaOH, not per kg solution."
+  leach_water: "prices.process_water (Humbird et al. 2011); fresh dilution makeup after condensate."
   fresh_hcl: "prices.HCl_31 (0.20 USD/kg of 31 wt % solution); assumption with market-news cross-check in its source."
   fresh_oxalic_acid: "prices.oxalic_acid (0.60 USD/kg); assumption inside the U.S. range of its cross-check."
   h2_product: "The solved minimum selling price (ATTTEA.solve_price) per kg of product gas, restated per kg of H2."
@@ -187,11 +184,13 @@ stream_prices:
   salt_cake: "prices.disposal_solid (40 USD/t wet, assumption with a tipping-fee cross-check)."
   dryer_exhaust: "Air and water vapor to the atmosphere, no fee."
   dryer_emissions: "Dryer emission port to the atmosphere, zero flow in the baseline, no fee."
-  scrubber_dryer_exhaust: "Air and water vapor to the atmosphere, no fee."
-  scrubber_dryer_emissions: "Dryer emission port to the atmosphere, zero flow in the baseline, no fee."
   caco3_dryer_exhaust: "Air and water vapor to the atmosphere, no fee."
   caco3_dryer_emissions: "Dryer emission port to the atmosphere, zero flow in the baseline, no fee."
-  roaster_exhaust: "Roaster exhaust to the atmosphere, no fee and no treatment cost."
+  spent_leachate: "Separate off-site treatment. The 4 USD/m3 screening fee at 1000 kg/m3 covers base treatment. An incremental NaOH reagent charge per kg active covers acid neutralization. Site treatment and salt handling costs are unverified."
+  roaster_exhaust: "Internal transfer to the dedicated lime contactor."
+  roaster_capture_lime: "Active Ca(OH)2 follows the scenario lime price; waste lime is free in the baseline."
+  roaster_capture_vent: "Treated kiln gas vented separately from the hydrogen train."
+  roaster_capture_residue: "Off-site disposal at the existing wet solid disposal fee. No revenue."
   leach_co2: "CO2 of the REE leach to the atmosphere, no fee."
   att_residue_untracked: "OPEN GAP: price 0 (user decision 2026-11-04, kept as a documented gap). The lumped residual carbon of U2 beyond the carbonate, gas and char has no measured sink; baseline cost remains zero."
 

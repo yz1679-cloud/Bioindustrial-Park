@@ -256,9 +256,11 @@ def _scenario_metrics(data, row):
     metrics["External WHR net emissions adjustment (kg CO2e/year)"] = whr_gwp * annual_h2
     for utility in base["utilities"]:
         item, unit = utility["item"], utility["unit"]
-        if item in ("U2 natural gas: process heat", "Cooling water: heat removed"):
+        # Older saved snapshots use the U2 label for the same aggregate duty.
+        item = item.replace("U2 natural gas:", "Direct-fired natural gas:", 1)
+        if item in ("Direct-fired natural gas: process heat", "Cooling water: heat removed"):
             metrics[f"{item} ({unit})"] = utility["per_kg_dry"]
-        elif item in ("U2 natural gas: fuel input (LHV)", "LP steam: mass", "Cooling water: circulation"):
+        elif item in ("Direct-fired natural gas: fuel input (LHV)", "LP steam: mass", "Cooling water: circulation"):
             annual_unit = unit.split("/")[0]
             metrics[f"Shared process {item} ({annual_unit}/year)"] = (
                 utility["per_kg_dry"] * row["dry_feed_kgph"] * hours)

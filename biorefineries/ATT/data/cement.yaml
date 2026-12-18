@@ -1,0 +1,70 @@
+# S4 design inputs. Both REO cases have the same host resources.
+operating_hours_per_year: 7920
+dust:
+  # Free-CaO assays and the source-specific active supplies govern the balance.
+  # Complete hydration implies 14.04% CKD, 44.75% CBPD and 17.29% blended active
+  # Ca(OH)2 in the hydrated dry solids, before salt removal. The raw blend has 13.66% free CaO.
+  CKD:
+    effective_CaOH2_t_per_year: 22293
+    # Representative CaCO3-equivalent assay from 11.2% CO3, retaining the S4 free-CaO basis.
+    # Zinck and Griffith, Table 2: https://www.asrs.us/wp-content/uploads/2021/09/2618-Zinck.pdf#page=6
+    dry_mass_fractions: {CementCaO: 0.11, CaCO3: 0.1868, LimeInerts: 0.7032}
+  CBPD:
+    effective_CaOH2_t_per_year: 8411
+    # Materials 2023, 16(1), 316, Table 1 (https://doi.org/10.3390/ma16010316).
+    # Use 38% free CaO. Normalize the measured non-free-lime phases to the balance.
+    dry_mass_fractions:
+      CementCaO: 0.38
+      KCl: 0.162
+      Belite: 0.369
+      CaCO3: 0.040
+      LimeInerts: 0.025  # Quartz. In CKD this species is a lumped mineral proxy.
+      K2SO4: 0.009
+      InactivePortlandite: 0.015
+lime_preparation:
+  # Active supply is derived from CaO, consistent with the supplied hydrated assays.
+  # https://aaltodoc.aalto.fi/server/api/core/bitstreams/1ede4cec-b066-494e-b551-5fe51a4f95b5/content
+  hydration_heat_kJ_per_kmol: 65200
+  temperature_K: 313.15
+  residence_time_h: 0.5
+  ckd_free_moisture: 0.05  # Damp solids for enclosed handling; slaking completeness is provisional.
+  # Heliyon e21806: https://pmc.ncbi.nlm.nih.gov/articles/PMC10682626/
+  cbpd_water_per_dry_dust: 3.5  # Total water charged, including the water consumed by hydration.
+  cbpd_cake_water_fraction: 0.25
+  # Dissolved lime in CBPD liquor; clean-water screening estimate (kg/kg free water).
+  # https://www.lime.org/documents/publications/free_downloads/fact-properties2007rev.pdf
+  dissolved_lime_per_water: 0.0016
+  pump_pressure_rise_Pa: 100000
+c1:
+  # Suspended solids limit in the tank, including the causticization precipitate.
+  maximum_suspended_solids_fraction: 0.55
+  slurry_transfer_pressure_rise_Pa: 100000
+  # Three mixed countercurrent stages. Use two kg of wash water per kg
+  # of water retained in the original F2 cake and solve the stage balances.
+  # This uses less water than the two-stage, 2.5 kg/kg alternative.
+  f2_wash_stages: 3
+  f2_wash_water_per_pore_water: 2.0
+  wash_contact_time_h: 0.25
+heat:
+  clinker_t_per_year: 2000000
+  exhaust_inlet_C: 285
+  exhaust_minimum_outlet_C: 150
+  exhaust_kg_per_h: 348100
+  exhaust_cp_kJ_per_kg_K: 1.03
+  delivery_fraction: 0.90
+  maximum_process_kW: 12100
+  approach_K: 20
+  operating_overlap: 1.0
+  # S3 screening allowances, applied on useful heat delivered by the installed train.
+  installed_usd_per_kW: 500
+  auxiliary_kW_per_kW: 0.01
+beneficial_use:
+  # Provisional local, non-calcining outlet. Apply to actual as-shipped wet mass.
+  haul_distance_km_one_way: 50
+  payload_metric_t: 22
+  # Round-trip operating cost, based on ATRI 2024 average of $2.26/vehicle-mile.
+  truck_operating_usd_per_mile: 2.26
+  # https://www.epa.gov/climateleadership/ghg-emission-factors-hub
+  truck_kgCO2e_per_metric_t_km: 0.116  # EPA medium/heavy-duty freight factor, converted.
+  handling_usd_per_wet_t: 2.0  # Screening allowance for loading/conditioning, including loader energy.
+  handling_kWh_per_wet_t: 0.5  # Activity proxy for loader energy in LCA.

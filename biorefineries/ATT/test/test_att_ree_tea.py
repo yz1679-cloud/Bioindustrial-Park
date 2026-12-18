@@ -12,10 +12,11 @@ class REETeaVerificationTests(unittest.TestCase):
 
     def test_six_case_dcf_and_annual_cost_reconciliation(self):
         # (REE off, REE on), USD/kg H2 for 25% ash and dry-presscake TREE recovery.
-        # Updated for equilibrium heat recovery at 70 C; no price/yield change.
-        expected = {'S1': (1.77217162, 1.73771773),
-                    'S2': (1.96352853, 1.95362195),
-                    'S3': (1.44813014, 1.41367624)}
+        # S1 and S3 REO-on pins reflect filtration before precipitation,
+        # the smaller kiln and contactor, and the revised neutralizer demand.
+        expected = {'S1': (1.77217162, 2.44518749),
+                    'S2': (1.96352853, 2.68261063),
+                    'S3': (1.44813014, 2.12114600)}
         self.assertEqual(len(self.data['cases']), 6)
         for row in self.data['cases']:
             msp = expected[row['scenario']][int(row['ree_enabled'])]
@@ -52,12 +53,11 @@ class REETeaVerificationTests(unittest.TestCase):
             self.assertAlmostEqual(row['delta_gross_opex_usd_per_year']+row['delta_screening_capital_usd_per_year']
                 -row['delta_coproduct_revenue_usd_per_year'],row['delta_net_treatment_cost_usd_per_year'], places=5)
             if row['scenario']=='S1':
-                # Equilibrium thermal allocation changes incremental HXN capital.
-                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.38936121,delta=1.38936121e-5)
-                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],427885.84,delta=5000.)
-                # Aqueous makeup changes liquor entrainment and contained
-                # carbonate sales slightly; REO mass and its price are unchanged.
-                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720276.31,delta=2.)
+                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.72885876,delta=1.73e-5)
+                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],2675899.14,delta=5000.)
+                # REO mass and price are unchanged. Brine disposal removes
+                # the liquor return without a new sale or storage credit.
+                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720647.35,delta=2.)
 
 
 if __name__=='__main__': unittest.main()

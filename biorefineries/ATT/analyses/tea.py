@@ -34,7 +34,7 @@ import biosteam as bst
 
 from biorefineries.ATT.analyses import inventory as inv
 from biorefineries.ATT.analyses import scenarios as scen
-from biorefineries.ATT.analyses.lca import _h2so4_kgph
+from biorefineries.ATT.analyses.lca import _h2so4_kgph, _leachate_naoh_kgph, _LEACHATE_NEUTRALIZATION
 from biorefineries.ATT.utils import OPERATING_DAYS_PER_YEAR, load_assumptions
 
 __all__ = (
@@ -139,13 +139,11 @@ def _apply_prices(sys, p, offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None):
     s["att_sargassum_feed"].price = (float(_PRICE["sargassum"]["value"]) if feedstock_usd_per_wet_t is None
                                      else float(feedstock_usd_per_wet_t) / 1e3)
     # NaOH prices are per kg effective NaOH, not per kg purchased solution.
-    for ID in ("fresh_naoh_solid", "leachate_naoh"):
-        if ID in s:
-            st = s[ID]
-            fraction = float(st.imass["NaOH"]) / float(st.F_mass) if st.F_mass else 0.5
-            st.price = p["NaOH"] * fraction
+    st = s["fresh_naoh_solid"]
+    fraction = float(st.imass["NaOH"]) / float(st.F_mass) if st.F_mass else 0.5
+    st.price = p["NaOH"] * fraction
     # The price is per kg of Ca(OH)2; the waste carbide lime stream also carries water and impurities.
-    for ID in ("lime", "scrubber_lime"):
+    for ID in ("lime", "scrubber_lime", "roaster_capture_lime"):
         if ID in s:
             fraction = float(s[ID].imass["CaOH2"]) / float(s[ID].F_mass) if float(s[ID].F_mass) > 0.0 else 1.0
             s[ID].price = p["CaOH2"] * fraction
@@ -155,8 +153,6 @@ def _apply_prices(sys, p, offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None):
         s["leach_water"].price = p["process_water"]
         product = s["ree_product"]
         product.price = p["REO"] * float(product.imass["REO"]) / float(product.F_mass) if float(product.F_mass) > 0.0 else 0.0
-    if "scrubber_makeup_water" in s:
-        s["scrubber_makeup_water"].price = p["process_water"]
     for ID in ("f2_wash_water", "f1_wash_water"):
         s[ID].price = p["process_water"]
     for ID in _T["prices"]["wastewater_streams"]:
@@ -199,6 +195,9 @@ def _voc_items(sys, p, ng_factor=1.0, elec_factor=1.0):
         ("Natural gas: price fuel = duty / 0.90 (adjustment to BioSTEAM agent cost)",
          (fuel_MJph * _ng_usd_per_MJ() * ng_factor - biosteam_gas_cost) * hours),
     ]
+    leachate_naoh = _leachate_naoh_kgph(sys)
+    if leachate_naoh:
+        items.append((_LEACHATE_NEUTRALIZATION, leachate_naoh * p["NaOH"] * hours))
     offset = inv.get_att_tail_gas_offset(sys)
     if offset["offset_MJph"]:
         items.append(("Natural gas displaced by PSA tail gas (burned in the U2 burner)",
@@ -212,7 +211,8 @@ def _voc_items(sys, p, ng_factor=1.0, elec_factor=1.0):
 def evaluate_att_tea(sys, price_overrides=_S1_BASELINE, psa_factor=1.0, ng_factor=1.0, elec_factor=1.0,
                      fci_factor=1.0,
                      offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None, caco3_sales=_S1_BASELINE,
-                     operating_hours=None, extra_capital=(), extra_voc=(), foc_frac_of_fci=None, foc_fixed=0.0):
+                     operating_hours=None, extra_capital=(), extra_voc=(), foc_frac_of_fci=None, foc_fixed=0.0,
+                     product_prices=None):
     """
     Build the TEA for one case and solve the H2 MSP with ATTTEA's DCF.
 
@@ -239,6 +239,10 @@ def evaluate_att_tea(sys, price_overrides=_S1_BASELINE, psa_factor=1.0, ng_facto
     sales = {} if caco3_sales is None else caco3_sales_accounting(sys, **caco3_sales)
     for ID, r in sales.items():
         inv._streams(sys)[ID].price = r["price_usd_per_kg"]
+    if product_prices:
+        for stream in sys.products:
+            if stream.ID in product_prices:
+                stream.price = product_prices[stream.ID]
     capital = _capital_items(sys, psa_factor)
     voc = _voc_items(sys, p, ng_factor, elec_factor) + list(extra_voc)
     installed_units = sum(u.installed_cost for u in sys.units)
@@ -317,18 +321,21 @@ def _opex_table(sys, result):
         f"{s['f1_wash_water'].price:.6g} USD/kg fresh wash water")
     if "scrubber_lime" in s:
         add("Ca(OH)2", "materials", s["scrubber_lime"].cost * hours, f"{s['scrubber_lime'].price:.6g} USD/kg (CO2 scrubber)")
-    if "scrubber_makeup_water" in s:
-        add("Process water", "materials", s["scrubber_makeup_water"].cost * hours,
-            f"{s['scrubber_makeup_water'].price:.6g} USD/kg (CO2 scrubber makeup)")
+    if "roaster_capture_lime" in s:
+        lime = s["roaster_capture_lime"]
+        add("Ca(OH)2 (RO1C)", "materials", lime.cost * hours, f"{lime.price:.6g} USD/kg wet waste lime")
     if "ree_product" in s:                 # REE recovery (downstream.ree_recovery): reagents and the sale of the roasted product
         for ID, label in (("fresh_hcl", "HCl (31 %)"), ("fresh_oxalic_acid", "Oxalic acid"),
-                          ("leach_water", "Process water (REE leach)"), ("leachate_naoh", "NaOH (REE leach)")):
+                          ("leach_water", "Process water (REE leach)")):
             add(label, "materials", s[ID].cost * hours, f"{s[ID].price:.6g} USD/kg")
         add("REE product sales", "REE sales", -s["ree_product"].cost * hours,
             f"{s['ree_product'].price:.6g} USD/kg product ({_T['prices']['REO']['value']:.6g} USD/kg REO)")
     for agent in ("natural_gas", "low_pressure_steam", "cooling_water"):
         add(f"Utility: {agent}", "utilities",
             sum(hu.cost for hu in sys.heat_utilities if hu.agent.ID == agent) * hours, "BioSTEAM agent price")
+    chilled_cost = sum(hu.cost for hu in sys.heat_utilities if hu.agent.ID == "chilled_water")
+    if chilled_cost:
+        add("Utility: chilled_water", "utilities", chilled_cost * hours, "BioSTEAM agent price")
     add("Electricity: modeled units", "utilities", sys.power_utility.cost * hours,
         f"{bst.PowerUtility.price} USD/kWh")
     for name, value in result["voc_items"]:

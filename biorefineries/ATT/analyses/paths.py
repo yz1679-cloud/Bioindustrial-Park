@@ -28,11 +28,13 @@ Layout (keys of ``output_dir``)::
     figures/                   figures        S1 and S2 flowsheet diagrams (run.py figures)
     s3_figures/                s3_figures     the 10-page S3 figure PDF (analyses/s3_figures.py)
     s3_results/                s3_results     S3 industrial heat cases and tables (analyses/s3_results.py)
+    s4_cement/                 s4_cement      Cement capacity, coproducts and final S1/S3/S4 comparison
     comprehensive_report/      comprehensive_report   the S1/S2/S3 HTML report with its CSV tables
     avoided_emissions/         avoided_emissions      opt-in expanded-CI report, figures and sensitivity
     treatment_report/          treatment_report       treatment-basis screening tables
     validation/                validation     run summary, tests and QC tally
     high_temperature_capture/  capture_comparison  frozen UCLA before/after comparison
+    adiabatic_capture/         adiabatic_capture   refinement comparison against the isothermal model
     tables/                    tables         ATT S1/S2 scenario tables (analyses/s2_marine.py and others)
 """
 import os
@@ -49,6 +51,7 @@ RESULTS_ENV = "ATT_PROJECT_RESULTS_DIR"
 
 SUBDIRS = {
     "capture_comparison": "high_temperature_capture",
+    "adiabatic_capture": "adiabatic_capture",
     "baseline_1kg": "baseline_1kg",
     "mass_energy": "full_scale/mass_energy",
     "tea": "full_scale/tea",
@@ -59,6 +62,7 @@ SUBDIRS = {
     "figures": "figures",
     "s3_figures": "s3_figures",
     "s3_results": "s3_results",
+    "s4_cement": "s4_cement",
     "comprehensive_report": "comprehensive_report",
     "avoided_emissions": "avoided_emissions",
     "treatment_report": "treatment_report",

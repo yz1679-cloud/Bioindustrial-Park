@@ -250,7 +250,7 @@ def energy():
         if unit=='HXN': continue
         if r['kind']=='heating':
             label,color=(('ATT reactor U2',COL['heat']) if unit=='U2' else
-                ('Drying D0/D2/D3',COL['materials']) if unit in ('D0','D2','D3') else
+                ('Drying D0/D2',COL['materials']) if unit in ('D0','D2') else
                 ('NaOH evaporation EC1',COL['capital']) if unit=='EC1' else
                 ('Causticization C1',COL['fixed']) if unit=='C1' else
                 ('REE processing',COL['ree']) if unit in ('LC1','RO1') else
@@ -270,7 +270,7 @@ def energy():
     fuel,boiler,avoided,electric=(eroi['fuel_MJ_per_kg_dry'],eroi['boiler_fuel_S1_MJ_per_kg_dry'],
                                   eroi['avoided_boiler_fuel_MJ_per_kg_dry'],eroi['electricity_MJ_per_kg_dry'])
     process_total=sum(groups.values())
-    supply=[('Fired heat to process',U['U2 natural gas: process heat'],COL['heat']),
+    supply=[('Fired heat to process',U['Direct-fired natural gas: process heat'],COL['heat']),
         ('Boiler steam to process',U['LP steam: process heat'],COL['other']),
         ('Internal HXN heat',hxn,COL['hxn']),
         ('Purchased electricity',U['Electricity: total']*3.6,COL['electricity'])]
@@ -431,7 +431,7 @@ def energy_page_values(E):
     """Demand and supply of S3 grouped for the energy figure (H1 + H3 summed; minor demands together)."""
     req = {k: v for k, v, _ in E['requirements']}
     supply = {k: v for k, v, _ in E['supply_s3']}
-    major = ['Drying D0/D2/D3', 'ATT reactor U2', 'NaOH evaporation EC1', 'Causticization C1']
+    major = ['Drying D0/D2', 'ATT reactor U2', 'NaOH evaporation EC1', 'Causticization C1']
     demand = [(k, req[k], c) for k, c in zip(major, ['#0072B2', '#D55E00', '#7B3294', '#E6AB02'])]
     minor = {k: v for k, v in req.items() if k not in major}
     minor['WHR auxiliary power'] = E['aux']
