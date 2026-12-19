@@ -331,7 +331,10 @@ def lca_groups():
             'HCl input (provisional)' if n.startswith('HCl') else
             'Oxalic acid (provisional)' if n=='Oxalic acid' else
             'Other chemicals / water' if n in ('Ca(OH)2','Process water (D1)','Purge neutralization (H2SO4)') else
-            'Waste treatment' if n in ('Wastewater treatment','Landfill: solid residues') else
+            'Waste treatment' if n in ('Wastewater treatment', 'Landfill: solid residues',
+                'Leachate neutralization (NaOH)', 'Fossil oxalate CO2 from wastewater treatment',
+                'Fossil CO2 from roaster capture residue disposal') else
+            'Oxalic acid (provisional)' if n == 'Fossil oxalate CO2 (RO1)' else
             'Biogenic carbon storage' if n.startswith('Biogenic carbon') else
             'Industrial WHR avoided emissions' if n=='avoided_emissions_kg_per_hour' else
             'WHR auxiliary electricity' if n=='auxiliary_emissions_kg_per_hour' else
@@ -778,7 +781,7 @@ def waterfall_page(book):
         ['P3 = S3','REO On','On','Retain P2; add existing S3 WHR',fmt(P['P3']['msp'],6),fmt(P['P3']['gwp'],6)]]
     book.table(f,['Stage','REO recovery','WHR','Cake / char economics','MSP\nUSD/kg H₂','Net GWP100\nkg CO₂e/kg H₂'],rows,[.15,.07,.07,.43,.14,.14],top=.35,bottom=.13,fs=8.3)
     p0=P['P0']
-    book.paragraph(f,f"Only P0 adds disposal assumptions: full CaCO3 cakes ({p0['cake_disposal_kgph']:,.2f} kg/h) and ATT char ({p0['char_disposal_kgph']:,.2f} kg/h) incur ${DISPOSAL_USD_PER_KG:g}/kg. P0 cake disposal is ${p0['cake_disposal_usd_per_year']:,.2f}/y and char disposal ${p0['char_disposal_usd_per_year']:,.2f}/y. Untracked residue has no new credit or disposal charge. Storage is unchanged by sale/disposal. P0 has no GCC substitution; P1 starts commercialization and its GCC credit. Decomposition is excluded.",y=.126,width=166,fs=8)
+    book.paragraph(f,f"Only P0 adds disposal assumptions: full CaCO3 cakes ({p0['cake_disposal_kgph']:,.2f} kg/h) and ATT char ({p0['char_disposal_kgph']:,.2f} kg/h) incur ${DISPOSAL_USD_PER_KG:g}/kg. P0 cake disposal is ${p0['cake_disposal_usd_per_year']:,.2f}/y and char disposal ${p0['char_disposal_usd_per_year']:,.2f}/y. Untracked residue is disposed of as solid waste, with no storage credit. Storage is unchanged by sale/disposal. P0 has no GCC substitution; P1 starts commercialization and its GCC credit. Decomposition is excluded.",y=.126,width=166,fs=8)
     book.save(f)
 
 

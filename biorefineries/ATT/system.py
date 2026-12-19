@@ -263,6 +263,12 @@ def create_att_system(
         raise ValueError("Presscake REO must fit within its insoluble ash")
     raw_feed.imass["REO"] = reo_kgph
     raw_feed.imass["Ash"] -= reo_kgph
+    # Express the existing LC1 calcium bound at the feed boundary for both cases.
+    # CaO is an assay equivalent. Its actual mineral form is unresolved.
+    ca_fraction = float(_ATT_FEED_PREP["raw_ash_cation_assay_wt_pct_dry"]["Ca"]) / 100.0
+    cao_equivalent = dry_sargassum_kgph * ca_fraction * raw_feed.chemicals.CaO.MW / 40.078
+    raw_feed.imass["CaO"] = min(float(raw_feed.imass["Ash"]), cao_equivalent)
+    raw_feed.imass["Ash"] -= raw_feed.imass["CaO"]
 
     # --------------------------------------------------------------
     # D0 - Thermal drying before ATT.
@@ -989,7 +995,7 @@ def create_att_system(
         LC1 = ATTReeLeach(
             "LC1", ins=(att_char_unleached, bst.Stream("fresh_hcl"), bst.Stream("leach_water"), condensate_to_leach),
             outs=("ree_leach_filtrate", "leach_co2", "oxalate_solution_water", "att_char"),
-            sargassum_feed=raw_feed, calcium_wt_frac=float(_ATT_FEED_PREP["raw_ash_cation_assay_wt_pct_dry"]["Ca"]) / 100.0,
+            sargassum_feed=raw_feed,
             oxalate_water_demand=lambda cake, solids: LC2.oxalate_water_demand_kgph(cake, solids),
             **{k: float(ree_cfg[k]) for k in shared + leach})
         LC2 = ATTReePrecipitation(
@@ -1285,47 +1291,67 @@ def create_att_system(
     return sys
 
 
-def create_att_cement_system(ree_recovery=True):
-    """Simulate S4 at its maximum dry-presscake throughput, in kg/h."""
+def create_att_cement_system(ree_recovery=True, dust_t_per_year=None, dry_feed_kgph=None):
+    """Simulate S4. REO On runs at its maximum dry-presscake throughput, in kg/h,
+    set by the active lime supply. REO Off runs at the common feed of all cases
+    (att.yaml att_s1.dry_feed_kgph, the REO On feed), with the supply as a cap.
+    For the scale sensitivity only: dust_t_per_year {CKD, CBPD: active Ca(OH)2 t/yr} replaces the cement.yaml
+    supplies (and the CKD:CBPD split), and dry_feed_kgph fixes the feed, with the supply as a cap."""
     from scipy.optimize import brentq
 
     reference = float(_ATT_DATA["scenarios"]["att_s1"]["dry_feed_kgph"])
-    available = active_lime_supply_kgph()
+    available = active_lime_supply_kgph(dust_t_per_year)
+    # Build near the target feed so that the recycle starts close to it (the base cases build at the reference).
+    if dry_feed_kgph is not None:
+        start = float(dry_feed_kgph)
+    elif dust_t_per_year is not None:
+        start = reference * available / active_lime_supply_kgph()
+    else:
+        start = reference
     with bst.Flowsheet("att_s4"), cement_thermo_scope(cement_thermo(_att_thermo())):
-        sys = create_att_system(reference, ree_recovery=ree_recovery, psa=False,
+        sys = create_att_system(start, ree_recovery=ree_recovery, psa=False,
                                 co2_scrubber=True, _cement_lime=True)
     sys.operating_hours = CEMENT["operating_hours_per_year"]
     feed = sys.path[0].ins[0]
     reference_mol = feed.mol.copy()
     lime_units = [u for u in sys.units if isinstance(u, CementLimePreparation)]
+    for unit in lime_units:
+        unit.set_dust_supply(dust_t_per_year)
+    ree_on = any(u.ID == "LC1" for u in sys.units)
+    solve = ree_on and dry_feed_kgph is None
     last_dry = None
 
     def residual(dry_kgph):
         nonlocal last_dry
-        feed.mol = reference_mol * (dry_kgph / reference)
+        feed.mol = reference_mol * (dry_kgph / start)
         # More of the sodium stays in the loop with staged washing, so the
         # fixed-point recycle needs more passes at the existing tolerance.
-        sys.set_tolerance(mol=1e-11 * dry_kgph, rmol=1e-11, T=1e-5, rT=1e-5,
+        sys.set_tolerance(mol=1e-13 * dry_kgph, rmol=1e-13, T=1e-5, rT=1e-5,
                           maxiter=400, method="fixedpoint")
         sys.simulate(design_and_cost=False)
         last_dry = dry_kgph
         return sum(u.gross_active_kgph for u in lime_units) - available
 
-    # Start near the root and verify a sign-changing bracket using simulated demand.
-    demand = residual(reference) + available
-    estimate = reference * available / demand
-    low, high = 0.99 * estimate, 1.01 * estimate
-    while residual(low) > 0.0:
-        low *= 0.5
-    while residual(high) < 0.0:
-        high *= 2.0
-    dry = brentq(residual, low, high, xtol=1e-8)
-    if dry != last_dry:
-        residual(dry)
+    if solve:
+        # Start near the root and verify a sign-changing bracket using simulated demand.
+        demand = residual(start) + available
+        estimate = start * available / demand
+        low, high = 0.99 * estimate, 1.01 * estimate
+        while residual(low) > 0.0:
+            low *= 0.5
+        while residual(high) < 0.0:
+            high *= 2.0
+        dry = brentq(residual, low, high, xtol=1e-8)
+        if dry != last_dry:
+            residual(dry)
+    else:
+        residual(start)
     sys.simulate()
     used = sum(u.gross_active_kgph for u in lime_units)
-    if abs(used - available) > 1e-5:
+    if solve and abs(used - available) > 1e-5:
         raise RuntimeError(f"S4 active lime demand {used:.8f} kg/h differs from supply {available:.8f} kg/h.")
+    if used > available + 1e-5:
+        raise RuntimeError(f"S4 active lime demand {used:.8f} kg/h exceeds supply {available:.8f} kg/h.")
     c1 = next(u for u in sys.units if u.ID == "C1")
     slurry = c1.outs[0]
     liquor = sum(slurry.imass[ID] for ID in ("Water", "NaOH", "Na2CO3", "NaCl", "KCl", "K2SO4"))
@@ -1339,12 +1365,19 @@ def _ccs_pvaf(rate, years):
     return (1-(1+rate)**(-years))/rate if rate else float(years)
 
 
-def calculate_att_ccs_case(baseline, common, policies):
+def calculate_att_ccs_case(baseline, common, policies, include_storage_credit_in_45v_ci=False):
     """Apply workbook CCS and separate incentives to a current S3 baseline.
 
     ``common.ng`` is combustion-only CO2 per kg H2 from residual model fuel.
     Costs and emissions are incremental screening burdens; credits are
     discounted over operating life, with no stacking or process reconfiguration.
+
+    The 45V CI is the net GWP after CCS with the avoided GCC and REO production
+    credits added back. By default it also adds back the biogenic carbon storage
+    credit (``baseline['storage']``, positive), so it holds no avoided-production
+    or storage credit. ``include_storage_credit_in_45v_ci=True`` keeps the storage
+    credit in the CI: the method of the source 45V/45Q workbooks. Only the 45V CI
+    changes; the net GWP after CCS keeps the storage credit either way.
     """
     c, b = common, baseline
     captured = c['ng']*c['efficiency']
@@ -1357,14 +1390,15 @@ def calculate_att_ccs_case(baseline, common, policies):
     added_emissions = capture_emissions+transport_storage_emissions
     avoided = captured-added_emissions
     msp, gwp = b['msp']+added_cost, b['gwp']-avoided
-    ci = gwp+b['gcc']+b['reo']+b['ci_adjustment']
+    storage_added_back = 0. if include_storage_credit_in_45v_ci else b['storage']
+    ci = gwp+b['gcc']+b['reo']+b['ci_adjustment']+storage_added_back
     tier = 1. if ci<.45 else .334 if ci<1.5 else .25 if ci<2.5 else .2 if ci<=4 else 0.
     results = {}
     for policy, inputs in policies.items():
         p = dict(inputs)
         p['multiplier'] = 5 if p['pwa'] else 1
         if policy == '45V':
-            p.update(ci=ci, tier=tier, base_rate=.6*tier)
+            p.update(ci=ci, storage_added_back=storage_added_back, tier=tier, base_rate=.6*tier)
             p['annual_rate'] = p['base_rate']*p['multiplier']
         else:
             annual_stored = captured*c['h2_kgph']*c['hours']/1000

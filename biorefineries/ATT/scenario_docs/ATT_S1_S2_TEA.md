@@ -10,9 +10,12 @@ cost, breakdowns, sensitivities) come from the model and are in the generated re
   soluble part (all K and Na, modeled as KCl and NaCl). The soluble salts are removed from the NaOH recycle by a **salt
   crystallizer** (XL1) and disposed of.
 - The insoluble char is set to 0.15 g per g of dry feed (RS1). The rest of the lumped U2 residue leaves as
-  `att_residue_untracked` with no credit and no cost.
+  `att_residue_untracked` and is disposed as solid waste at 0.04 USD/kg with no stored-carbon credit (user decision
+  2026-12-18).
 - Both CaCO3 cakes (F2 and F3) are **dried** to 1 wt % moisture (steam-heated drum dryers D2 and D3; the target is an
-  assumption) and **sold** at 100 USD/t of CaCO3 (an assumption with no buyer); the non-CaCO3 mass is disposed.
+  assumption) and **sold** at 100 USD/t of CaCO3 (an assumption with no buyer); the dry non-CaCO3 solids are disposed
+  at 0.04 USD/kg, and the moisture carries no fee. The RO1C residue (REO On) and the S4 cakes follow the same
+  idealized component split (user decision 2026-12-18).
 - The F2 cake and the F1 char cake are washed (1 kg water per kg of dry cake) with the condensate the dissolver does not
   need. The F2 wash liquor is recycled to the dissolver and the F1 wash liquor to the carbonate solution of C1.
 - **REE recovery is on by default** (`ree_recovery=False` turns it off): the washed char cake is leached with HCl, the rare
@@ -72,8 +75,8 @@ carbide lime. The F2 cake and the F3 scrubber cake are sold on their CaCO3 conte
 
 **Drying (D2, D3).** The filter cakes (25 wt % moisture) are dried to 1 wt % in two steam-heated drum dryers of the
 D0 type. The target moisture is an assumption; there is no filler specification, grinding or purification. The disposal
-charge (0.04 USD/kg wet) is applied to all non-CaCO3 mass of the sold cakes, including their water, so drying also reduces
-the disposal charge.
+charge (0.04 USD/kg) is applied to the dry non-CaCO3 solids of the sold cakes only (user decision 2026-12-18); their
+water carries no fee.
 
 **Accounting interpretation.** No unit separates CaCO3 from the cake. The revenue/disposal split is a **net cake
 price**: the CaCO3 content × 100 USD/t, minus 0.04 USD/kg × the non-CaCO3 mass (moisture, unreacted Ca(OH)2, inert
@@ -100,22 +103,19 @@ capture section (soak tank, screen, press) is **not modeled or costed**.
 
 | Item | Value |
 |---|---|
-| REE basis | Incoming presscake contains 737 mg TREE/kg total dry feed. REE On recovers 60 % of that TREE with an oxide-equivalent factor of 1.169. Oxalic acid sufficiency is checked against the recovery |
-| Reagents | 31 wt % HCl (0.2 USD/kg) and oxalic acid (0.6 USD/kg), at the lab doses per g of char |
-| Product | Roasted oxalate precipitate with mineral filler from the char ash, sold on its REO content |
-| Equipment | LC1 (leach and oxalate tanks, filters); RO1 (roaster, only the precipitate) |
+| REE basis | Incoming presscake contains 737 mg TREE/kg total dry feed. REE On recovers a calibrated 39.4% (modeling assumption, not measured; set so that the UCLA 0.15 g/g calcine at 1.51 wt% REO holds the recovered REO) of that TREE with an oxide-equivalent factor of 1.169. Oxalic acid sufficiency is checked against the recovery |
+| Reagents | 31 wt % HCl (0.2 USD/kg) and oxalic acid (0.6 USD/kg), dosed at 5 mL of 1 M HCl and 3 mL of 1 M oxalic acid per g of dry ATT insoluble ash |
+| Product | Calcined REE and calcium oxalates with entrained salts, sold on its REO content |
+| Equipment | LC1 leaching and filtration, LC2 precipitation and filtration, RO1 calcination and RO1C exhaust carbonation. Spent leachate goes to wastewater treatment |
 | REO price | 35 USD/kg of contained REO in the baseline; swept from 2 to 151 USD/kg |
 
-Whether the REE recovery lowers or raises the MSP depends on the REO price, the 60 % recovery, the grade and a buyer, all
-of which are assumptions; the break-even REO price is part of the results. A 1.3 wt % REO solid would not fetch a high price
-without a buyer and a grade that suits a refiner.
+Whether the REE recovery lowers or raises the MSP depends on the REO price, the calibrated recovery, the grade and a buyer, all
+of which are assumptions; the break-even REO price is part of the results. The UCLA assay is about 1.3 wt % elemental REE (approximately 1.51 wt % REO).
 
 **REO grade sensitivity (the collaborators' 98 wt % case).** If the seaweed is soaked in a concentrated REE solution, the
 product can reach 98 wt % REO (their 0.01 M Nd run gave 98.8 % Nd2O3). The sensitivity (`analyses/ree_sensitivity.py`)
-changes **only the grade**: contained REO follows the dry-presscake TREE recovery and the mineral
-filler that dilutes it shrinks; the grades swept are 1.31 (baseline), 5, 20, 50 and 98 wt %. A larger REE loading of the
-seaweed (more REO per kg of char) is **not** modeled. Whether a 98 % product would fetch more than the 35 USD/kg of the
-mixed concentrate is an assumption, which is why the price is swept.
+limits calcium precipitation at fixed REO recovery for the grade sweep. The enriched feed sensitivity is separate.
+Actual grade also depends on salts retained in the precipitate. The price sweep reflects uncertain buyer requirements.
 
 ## 6. Scenario definitions
 
@@ -144,7 +144,7 @@ WHR CAPEX at the IMO lower bound for power WHRS (5.2 MUSD); engine load 0.5 / 1.
 - The CaCO3 revenue is an unverified assumption and a large item of the MSP; quote the no-sales value beside the sales
   case unless a buyer and specification for the cake are confirmed.
 - The net price of 0 for the leached char is an assumption; the other case (disposal at 0.04 USD/kg wet) shows its effect.
-- The REE recovery result depends on the REO price, the 60 % recovery, the 1.31 wt % grade and the buyer; report it
+- The REE recovery result depends on the REO price, the calibrated recovery, the calculated concentrate grade and the buyer; report it
   with the break-even price, not as a gain or a loss alone.
 - The S2 results are at 7,920 h/yr underway; fewer hours spread the fixed costs over less H2.
 
@@ -152,7 +152,7 @@ Boundary reminders:
 - No vessel acquisition, harvesting, collection or transport cost.
 - No CH4 credit.
 - The REE capture from the acid mine drainage is not modeled or costed.
-- The dissolved metals of the HCl leach (Fe, Al, Mn, Ca, Mg and others) are not tracked through the recycle.
+- The leach model tracks calcium. Other dissolved metals such as Fe, Al, Mn and Mg remain unresolved.
 - Prices are not escalated across years.
 
 ## Where the results are

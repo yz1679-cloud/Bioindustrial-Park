@@ -1,10 +1,16 @@
 """
-Headline results of the 2026-11-12 advisor package (Yu Zhou's email, the S3 figures PDF), reproduced from the model.
+Headline results at the current common plant capacity and UCLA reagent doses.
 
-Values: biosteam a4f6d15, thermosteam d3d4c7f, hensmith 95e9362 (see test_att_baseline). The values reported in the email
-and the PDF come from Yu Zhou's environment; they differ from the values here only through the heat integration
-(hensmith), by up to 5.4 % in the treatment cost, 7.5 % in the EROI and 13 % in the S3 GWP. The tolerances below cover
-both sets of values. The recovered heat and the hydrogen output do not depend on the heat integration and are tight.
+The smaller plant changes treatment cost per tonne. The updated leachate
+neutralization and fossil oxalate inventory also affect the GWP benchmarks.
+Heat-integration release differences are covered by the result tolerances.
+
+Historical reference, not asserted: the 2026-11-12 advisor package (email and S3 figures PDF) was at
+5,029.17 kg dry/h with the earlier reagent and accounting basis (commit adb678b5 and earlier). It reported
+12,536.38 kW S3 recovered heat, 8.30764049 kg CO2e/kg H2 S3 GWP, treatment costs of 32.609 (S1),
+36.439 (S2) and 25.869 (S3) USD/t wet presscake, EROI 0.355702 (S1) and 0.595701 (S3), and S3 benchmark
+treatment cost and GWP of -13.65 USD/t and -170.05 kg/t (gray), -54.59 and 304.80 (blue), and -382.07
+and 542.22 (green).
 """
 import unittest
 import warnings
@@ -30,29 +36,32 @@ class TestHeadlineResults(unittest.TestCase):
         cls.benchmarks = hr.benchmark_treatment(industrial=cls.industrial, ree_tea=collect_ree_tea())
 
     def test_s3_recovered_heat(self):
-        # email: about 12.54 MW of useful recovered heat from the two calcium carbide sources
-        close(self, self.industrial["used_average_kW"], 12536.38, 5e-3, "recovered heat")
+        # At the common 3136.74 kg/h dry feed the recovered heat covers all LP steam (the email's 12.54 MW was at 5029.17 kg/h).
+        close(self, self.industrial["used_average_kW"], 10601.99, 5e-3, "recovered heat")
 
     def test_s3_net_gwp(self):
-        # GREET1 2025 background factors, including purchased NaOH/HCl,
-        # replace the former factors; process and WHR quantities are unchanged.
-        # Process GWP before GCC/REO displacement: results/greet_factors/after.json.
-        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 8.30764049, 0.08, "S3 GWP")
+        # Process GWP before GCC and REO displacement.
+        # RO1C fossil carbonate shares the storage assumption of the biogenic carbonate (2026-12-18).
+        close(self, self.industrial["s3_GWP_kg_per_kg_H2"], 6.70064444, 0.08, "S3 GWP")
 
     def test_treatment_cost_per_tonne_wet_presscake(self):
-        expected = {"S1": 32.609, "S2": 36.439, "S3": 25.869}
+        # 2026-12-18: untracked ATT residue disposed of as solid waste (40 USD/t), REE recovery calibrated to UCLA (60 % -> 39.4 %), common feed re-derived (3136.7957 kg/h dry).
+        # 2026-12-18 (later): CaCO3 of every carbonate cake sold (RO1C residue added), disposal fee on dry non-CaCO3 solids only.
+        expected = {"S1": 51.284, "S2": 55.044, "S3": 42.145}
         rows = {r["scenario"]: r for r in self.rows if r["basis"] == "per_tonne_wet" and r["ree_enabled"]}
         for scenario, value in expected.items():
             close(self, rows[scenario]["net_treatment_cost_usd"], value, 0.08, scenario)
 
     def test_eroi(self):
         close(self, self.eroi["h2_output_MJ_per_kg_dry"], 9.82439118, 1e-6, "H2 energy output")
-        close(self, self.eroi["EROI_S1"], 0.355702, 0.10, "EROI S1")
-        close(self, self.eroi["EROI_S3"], 0.595701, 0.10, "EROI S3")
+        close(self, self.eroi["EROI_S1"], 0.351842, 0.10, "EROI S1")
+        close(self, self.eroi["EROI_S3"], 0.765454, 0.10, "EROI S3")
 
     def test_hydrogen_benchmarks(self):
         # S3 treatment cost and GWP per dry tonne with the benchmark displacement credits.
-        expected = {"Gray": (-13.65, -170.05), "Blue": (-54.59, 304.80), "Green": (-382.07, 542.22)}
+        # GWP re-pinned 2026-12-18 for the RO1C fossil carbonate storage correction (-24.93 kg/t).
+        # Costs re-pinned 2026-12-18 for residue disposal, the calibrated REE recovery and the CaCO3 accounting.
+        expected = {"Gray": (55.02, -212.81), "Blue": (14.09, 262.04), "Green": (-313.39, 499.46)}
         for name, (cost, gwp) in expected.items():
             self.assertAlmostEqual(self.benchmarks[name]["treatment_cost_USD_per_t"], cost, delta=10.0, msg=name)
             self.assertAlmostEqual(self.benchmarks[name]["treatment_GWP_kg_per_t"], gwp, delta=100.0, msg=name)

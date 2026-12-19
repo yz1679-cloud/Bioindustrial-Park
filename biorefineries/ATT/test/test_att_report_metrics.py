@@ -69,7 +69,8 @@ class TestReportedEnergyConservation(unittest.TestCase):
                        or r['component'].startswith('Natural gas:'))
         net_heat = sum(value for label, value, _ in displayed if label.startswith('Heating / natural gas'))
         self.assertAlmostEqual(net_heat, expected, places=10)
-        self.assertAlmostEqual(net_heat/.82928858, 1., delta=.08)
+        # At the common feed rate carbide heat now covers the full LP steam load.
+        self.assertAlmostEqual(net_heat/.60610145, 1., delta=.08)
         self.assertAlmostEqual(sum(value for _, value, _ in displayed),
                                sum(r['usd_per_kg_H2'] for r in figures.DCF), places=10)
         self.assertAlmostEqual(sum(value for _, value, _ in displayed),

@@ -24,18 +24,17 @@ att:
       psa: false
       co2_scrubber: true
       lime: waste          # free, burden-free carbide lime (no kiln; CaCO3 cake disposed, no CaCO3 revenue)
-      # Plant capacity [kg dry presscake/h] for the annual TEA/LCA. FIXED at the
-      # SaBRe Scenario 5 value: the dry feed at which SaBRe Scenario 4 (NaOH
-      # 2.995 g/g daf, gas CO2 0, no PSA) uses one carbide plant's waste lime
-      # (80 kt/yr CaC2 x 74.09/64.10 = 92.47 kt/yr Ca(OH)2). Computed
-      # 2026-10-31 by running SaBRe's waste_scale_dry_kgph('presscake') on the
-      # unmodified S5 copy (with the D0 RH fix for BioSTEAM 2.53): 5029.17
-      # kg/h = 120.7 dry t/d. It is NOT recomputed from ATT Scenario 1 (whose
-      # NaOH dose and lime use differ), so ATT does not build SaBRe Scenario 4.
+      # Plant capacity [kg dry presscake/h, ash included] for the annual TEA/LCA.
+      # Common feed of S1, S3 and S4 (REO On and Off): the S4 REO On feed, i.e.
+      # the throughput whose lime demand uses the whole active cement-dust lime
+      # supply (system.create_att_cement_system, data/cement.yaml). Copied from
+      # that solve on 2026-12-18 (after the REE recovery calibration); re-derive it if the S4 model changes. S4 REO
+      # Off runs at this feed too, with its lime supply as a cap. The earlier
+      # value, 5029.17 kg/h (SaBRe Scenario 5 waste-lime scale), stays on att_s2.
       # The functional-unit results (per kg H2 / per kg dry feed) do not depend
       # on it; only the annual TEA/LCA (scale economies) do.
-      dry_feed_kgph: 5029.17
-      dry_feed_basis: "SaBRe Scenario 5 waste-lime scale (kept, not re-derived); waste-lime supply 92.47 kt/yr Ca(OH)2 not re-checked against ATT Scenario 1 lime use (reported)."
+      dry_feed_kgph: 3136.795692658736
+      dry_feed_basis: "Common S1/S3/S4 feed = S4 REO On lime-limited dry presscake feed (copied from create_att_cement_system); waste-lime supply 92.47 kt/yr Ca(OH)2 not re-checked against ATT Scenario 1 lime use (reported)."
       waste_lime_supply_kg_per_yr: 92472373.33   # 80 kt/yr CaC2 x 74.09268/64.0993 (Intratec reference carbide plant); supply check only
     # ATT Scenario 2: the SAME process model, chemistry, capacity and settings as att_s1, operated on a ship while
     # underway; marine waste heat recovery and the floating TEA are accounting layers on top of it
@@ -60,7 +59,7 @@ att:
       local_copy: "reference_data/ATT Inputs and Assumptions_261023.xlsx (read-only reference copy)"
       provider: "UCLA ATT collaborators (unpublished; redistribution needs their permission)"
       sheets: ["1. Gas Yield (Ni-ATT)", "2. REE and CaCO3 Composition", "Assumptions for energy analysis"]
-      note: "Values taken from the workbook carry their sheet!cell reference. Values that are not in 261023 but are kept from the earlier SaBRe model (workbook 261005, sha256 8798124098...9c9c) are marked 'kept from 261005': heat loss 5 % (B20) and the emission factors (B25-B30). REE/Nd2O3 data (sheet 2) are reference information only; no REE process is modeled. Presentation slides are NOT a source."
+      note: "Values taken from the workbook carry their sheet!cell reference. Values that are not in 261023 but are kept from the earlier SaBRe model (workbook 261005, sha256 8798124098...9c9c) are marked 'kept from 261005': heat loss 5 % (B20) and the emission factors (B25-B30). For the active REE process see downstream.ree_recovery. Presentation slides are NOT a source."
     sections:
       reactor.cases.Ni-CatATT_1to1: "Workbook 261023, sheet '1. Gas Yield (Ni-ATT)', row 5 'Ni-CatATT (SW:NaOH = 1:1)': H2 D5 54.15, CH4 E5 0.60, CO F5 0, CO2 G5 0.77 mmol/g daf (0.25 g seaweed + 0.25 g NaOH; 500 C, 1 h hold, N2 25 mL/min, steam 0.03 mL/min, 10 wt % Ni/ZrO2 downstream, Ni-soaked Sargassum). The 1:2 case (row 6) is not used. NaOH loading 1 kg/kg DRY Sargassum: experiment confirmed by user 2026-11-06 as 1 g NaOH/g total dry Sargassum; gross dose."
       reactor.target_temperature_K: "Workbook 'Experimental results' footnote (500 C) and energy-analysis sheet B13."
@@ -144,8 +143,8 @@ att:
     # Split of the seaweed ash of the presscake (user decision 2026-11-03). Basis: ILLUSTRATIVE typical major-element contents of
     # seaweed that the user shared (median of 14 samples, mg/kg dw: K 70,446; Na 33,166; Ca 40,690; Mg 8,610; P 748; S about 15,000;
     # NOT the collaborators' own sample, so the split is an expectation, not a measurement), scaled to the
-    # configured presscake ash. The insoluble share is atomless lumped Ash,
-    # including the separately carried REO equivalent. NaCl and KCl are existing
+    # configured presscake ash. The insoluble share contains lumped Ash
+    # and separately carried CaO and REO equivalents. NaCl and KCl are existing
     # proxy species for soluble Na and K. The shares are of total ash mass.
     ash_split:
       insoluble_share_of_ash: 0.3838
@@ -394,7 +393,8 @@ att:
     # low REE soaks 0.126-0.169; user decision 2026-11-03: 0.15). RS1 keeps this mass as Ash minerals + CharN/CharS + an organic
     # char (species Char, CH0.5O0.1) and sends the rest of U2's lumped residual carbon to the stream att_residue_untracked:
     # the carbon beyond the carbonate, the measured gas and the char has NO measured sink (the user: the carbon balance need not
-    # close, atoms out must not exceed atoms in). That carbon gets no credit and no treatment cost. U2's heat duty is not re-derived.
+    # close, atoms out must not exceed atoms in). That residue is disposed as solid waste (tea.yaml, lca.yaml; user decision
+    # 2026-12-18) with no stored-carbon credit. U2's heat duty is not re-derived.
     char:
       yield_g_per_g_dry_feed: 0.15
       species: Char
@@ -407,7 +407,11 @@ att:
       enabled: true
       seaweed_TREE_ppm: 737.0
       REO_per_TREE: 1.169
-      overall_recovery: 0.6
+      # CALIBRATED modeling assumption, not a measured recovery (user decision 2026-12-18, replacing 0.6): the TREE share
+      # that puts both UCLA targets on the product, validation.product_yield_kg_per_kg_insoluble_ash (0.15 g/g) x
+      # product_REO_wt_frac (0.0151) x char.yield_g_per_g_dry_feed (0.15 g insoluble ash/g dry feed) /
+      # (seaweed_TREE_ppm 1e-6 x REO_per_TREE) = 0.15 x 0.0151 x 0.15 / (737e-6 x 1.169). Re-derive it if any of these change.
+      overall_recovery: 0.3943460239822739
       product_REO_wt_frac: 0.0151      # UCLA equivalent REO comparison grade; only an explicit sensitivity override limits Ca precipitation
       REE_molar_mass: 149.1
       oxalate_per_REE: 1.5
@@ -432,7 +436,7 @@ att:
       hcl_mol_per_kg_char: 5.0
       leach_liquor_kg_per_kg_char: 5.0 # nominal 5 mL/g at the 1 kg/L screening density
       hcl_basis: "UCLA nominal charge of 1 M HCl at 5 mL/g dry ATT insoluble ash, the full water-insoluble portion of the washed ATT solid residue. Entrained alkalinity consumes part of this charge."
-      calcium_basis: "The raw Sargassum calcium assay provisionally bounds calcium in dry presscake. Only the acid-reactive CaO equivalent withdrawn from existing Ash is materialized. Actual presscake calcium, mineral form and reactive fraction require measurement."
+      calcium_basis: "The raw Sargassum calcium assay provisionally bounds calcium in dry presscake. The feed carries this CaO equivalent within available insoluble ash after REO. Undissolved calcium stays in the cake. Actual presscake calcium, mineral form and reactive fraction require measurement."
       oxalic_mol_per_kg_char: 3.0
       oxalate_solution_kg_per_kg_char: 3.0 # nominal 3 mL/g at the 1 kg/L screening density
       oxalate_basis: "UCLA 1 M oxalic acid at 3 mL/g dry ATT insoluble ash. Add it to the LC1 filtrate. After REE precipitation, remaining oxalate precipitates dissolved calcium as monohydrate within stoichiometric limits."
@@ -699,11 +703,11 @@ att:
       leach_co2: [output, air_emission, "CO2 of the carbonate that neutralizes the HCl (biogenic)."]
       roaster_exhaust: [internal, process, "Kiln gas to RO1C containing fossil oxalate CO2, water vapor and air gases."]
       roaster_capture_vent: [output, air_emission, "RO1C vent containing residual kiln CO2 and air gases; separate from H2."]
-      roaster_capture_residue: [output, solid_waste, "Wet carbonate residue from RO1C, sent to off-site disposal."]
+      roaster_capture_residue: [output, solid_waste, "Wet carbonate residue from RO1C. TEA sells its CaCO3 content and disposes of the dry non-CaCO3 solids (tea.yaml caco3_sales, idealized split)."]
       roaster_feed: [internal, process, "REE oxalate cake from LC2 to roaster RO1."]
       spent_leachate: [output, liquid_waste, "Acidic LC2 liquor with dissolved salts and residual oxalic acid, sent to separate off-site treatment."]
       salt_cake: [output, solid_waste, "Salt cake of the crystallizer XL1: NaCl and KCl of the seaweed ash with 10 wt % entrained liquor; disposal."]
-      att_residue_untracked: [output, untracked_carbon, "Lumped residual carbon of U2 beyond the carbonate, the measured gas and the char (RS1): no measured sink; no credit, no cost."]
+      att_residue_untracked: [output, solid_waste, "Lumped residual carbon of U2 beyond the carbonate, the measured gas and the char (RS1): disposed as solid waste; no stored-carbon credit."]
       ec1_concentrate: [internal, process, "EC1 concentrate before the salt crystallizer."]
       caco3_dryer_exhaust: [output, air_emission, "D2 drying air and water vapor; no GHG."]
       caco3_dryer_emissions: [output, air_emission, "Zero flow in the baseline."]

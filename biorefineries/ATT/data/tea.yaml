@@ -51,6 +51,11 @@ prices:   # USD per kg of stream unless noted (per wet kg for the Sargassum feed
     distribution: "uniform"
     source: "ASSUMPTION carried over from the SaBRe tea.yaml (WWT 3-8 USD/m3); 0.004 USD/kg = 4 USD/m3. No adequate source was found (2026-11-04 search): no U.S. municipal industrial-discharge rate is published, and the treatment-cost figures found are non-U.S. and technology-specific (about 0.3 to 4 USD/m3). Not independently verified. The excess condensate is nearly pure water and is charged at this rate too."
 
+  disposal_high_salinity_brine:   # S4 cement-dust wash brines (KCl, K2SO4, dissolved lime); replaces disposal_wastewater on them
+    value: -0.005
+    unit: USD/kg brine (5 USD/m3 at the 1000 kg/m3 screening density used for all wastewater)
+    source: "User decision 2026-12-18: base case 5 USD/m3 for high-salinity brine disposal, within the literature range 1.89-12.58 USD/m3 (IEAGHG, 2020). Applied instead of the generic wastewater fee, not in addition. Stoichiometric H2SO4 neutralization remains a separate reagent cost. No treatment unit is modeled."
+
   NaOH:
     value: 0.405
     unit: USD/kg effective NaOH in purchased 50 wt% aqueous solution
@@ -81,7 +86,9 @@ prices:   # USD per kg of stream unless noted (per wet kg for the Sargassum feed
     source: "0.0002 USD/lb (Humbird et al. 2011), biorefineries/lactic and HP process settings"
   wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor, spent_leachate,
                        cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
-  solid_waste_streams: [att_char, scrubber_cake, salt_cake, roaster_capture_residue]
+  solid_waste_streams: [att_char, scrubber_cake, salt_cake, roaster_capture_residue, att_residue_untracked]
+  # Wastewater streams charged at disposal_high_salinity_brine instead of disposal_wastewater (S4 only).
+  high_salinity_brine_streams: [cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
   # Streams priced at disposal_wastewater / disposal_solid above (negative = cost).
   offgas: 0.0              # no sale price; its fuel value is credited as natural gas displaced in the U2 burner (voc item)
   natural_gas_note: "BioSTEAM default natural_gas agent price (USD/kmol CH4) converted to USD/MJ LHV and applied to fuel = U2 duty / burner efficiency 0.90 (same basis as the LCA)."
@@ -93,30 +100,41 @@ prices:   # USD per kg of stream unless noted (per wet kg for the Sargassum feed
 # condenser and vacuum system, the PSA in U3P, the reciprocating compressor U3K; see att.yaml).
 # The TEA only adds the PSA cost-factor adjustment.
 
-# ATT Scenario 1 CaCO3 BYPRODUCT SALES: ON in the baseline (user decision 2026-11-02: both CaCO3 cakes are sold at the
-# price below, the non-CaCO3 mass is disposed; TEA marketing ASSUMPTION, no sales agreement). With enabled: false the
-# cakes are disposed at the tea.yaml solid-waste price and earn no revenue.
-# Applied by analyses/breakdown.py (the ATT S1 TEA) to each listed cake stream that is a system product:
-#   revenue  = saleable_fraction x CaCO3 component mass x price (the CaCO3 content only, not the wet cake);
-#   disposal = tea.yaml disposal_solid x (cake mass - sold CaCO3 mass): the moisture, excess Ca(OH)2 and entrained
-#              NaOH/Na2CO3 stay a disposed residue (dispose_non_caco3_mass); the sold CaCO3 is not disposed
-#              (disposal_of_sold_caco3: false). Net = one stream price, so revenue and disposal enter the DCF once.
-# Simplification: the cake is sold as recovered (no drying, classification, packaging or transport is modeled or
-# costed; F2 washing W2/F2R is modeled); industrial grade only. Modeled purity (F2 82.5 %, F3 93.1 % dry basis) is
-# below the experimental ~97 %, whose measurement basis is not confirmed (see notes).
-# ACCOUNTING APPROXIMATION (finalization 2026-11-01): no unit separates the CaCO3 from the cake. Physically the
-# whole wet cake leaves; the split above is a NET CAKE PRICE = CaCO3 content x price - disposal_solid x the
-# non-CaCO3 mass, i.e. a buyer discount for moisture, Ca(OH)2 and sodium. It is not double counted (one stream
-# price) but it is an UPPER-BOUND case: no buyer or specification exists for this cake. The LCA credits the Sargassum
-# carbon of the sold CaCO3 like landfilled carbon (lca.yaml carbon_storage).
+# CaCO3 BYPRODUCT SALES, all scenarios (S1, S3 and S4): ON in the baseline (user decisions 2026-11-02 and 2026-12-18:
+# the CaCO3 of every carbonate cake is sold at the price below and the other solids are disposed; TEA marketing
+# ASSUMPTION, no sales agreement). With enabled: false the cakes are disposed whole at the solid-waste price.
+# Applied by analyses/tea.py caco3_sales_accounting (with lca.caco3_cake_split) to each listed cake that is a product:
+#   revenue  = saleable_fraction x CaCO3 component mass x price; the CaCO3 component holds both the carbonate that
+#              came in with the lime and the newly formed carbonate;
+#   disposal = prices.disposal_solid x the non-CaCO3 DRY solids (excess Ca(OH)2, entrained NaOH/Na2CO3, lime inerts,
+#              unsold CaCO3). The moisture carries no fee (dispose_moisture: false, user decision 2026-12-18); the
+#              sold CaCO3 is not disposed (disposal_of_sold_caco3: false). Net = one stream price, so revenue and
+#              disposal enter the DCF once. The LCA applies the landfill factor to the same disposed mass.
+# IDEALIZED COMPONENT-BASED RECOVERY AND SALE (finalization 2026-11-01, extended to S4 and to the RO1C residue
+# 2026-12-18): no unit separates the CaCO3 from the other solids and no separation, purification, drying,
+# classification, packaging or transport is modeled or costed. Physically the whole cake leaves; the split is a
+# NET CAKE PRICE. It is an UPPER-BOUND case: no buyer or specification exists, and the S4 cakes are mostly cement-dust
+# inerts. The LCA credits only the newly mineralized Sargassum carbon of the cakes as stored (lca.yaml carbon_storage)
+# and, separately, the avoided GCC production of the sold CaCO3 (lca.yaml avoided_gcc_production_emissions), in S1, S3
+# and S4 alike.
 caco3_sales:
   enabled: true
-  streams: [caco3_cake, scrubber_cake]   # F2 causticizing cake and F3 CO2-scrubber cake (distinct CaCO3 flows)
+  streams: [caco3_cake, scrubber_cake, roaster_capture_residue]   # C1/F2 cake, SCRUB/F3 cake, RO1C residue (REO On)
   saleable_fraction: 1.0
   price_usd_per_metric_ton: 100.0        # OPTIMISTIC unverified reference, no confirmed product specification or buyer
   disposal_of_sold_caco3: false
   dispose_non_caco3_mass: true
+  dispose_moisture: false                # disposal_solid charged on the dry non-CaCO3 solids only
   price_note: "100 USD/t baseline assumption; 315 USD/t approximate public US industrial-market reference (not verified for this product); 0 = no-revenue outlet with the same routing (sold CaCO3 taken away at no cost, non-CaCO3 mass still disposed)."
+
+# CaCO3 SELLING-PRICE SENSITIVITY (analyses/scale_price_sensitivity.py; user decision 2026-12-18), at the base scale.
+# Both prices are application-based ASSUMPTIONS, not verified market prices; only the TEA price changes (the dry
+# non-CaCO3 disposal fee and the LCA, including the GCC displacement credit, are unchanged).
+caco3_price_sensitivity:
+  - price_usd_per_metric_ton: 10.0
+    application: "Low-value filler or aggregate use (illustrative assumption)"
+  - price_usd_per_metric_ton: 100.0
+    application: "Higher-value GCC use (base-case assumption, not verified for this product)"
 
 # REE PRODUCT GRADE sensitivity (analyses/ree_sensitivity.py). The collaborators' case of a seaweed soaked in a concentrated REE
 # solution gives a 98 wt % REO product (their 0.01 M Nd run: 98.8 % Nd2O3). ONLY THE GRADE changes: the REO mass of the product
@@ -147,7 +165,7 @@ limitations:
   - "PSA capital is a preliminary review-based estimate (+/-50 %), not a correlation or vendor quote."
   - "Equipment at CEPCI 596.2 (2020 USD) while chemical prices are 2024-2025 and utility prices are BioSTEAM defaults (older basis); the MSP is therefore not a single-year number. Only the municipal press anchor (3.1 MUSD, year unrecorded in the source) and the PSA anchor (year unknown) are not escalated."
   - "FOC = 4 % of FCI lumps labor, maintenance and overhead; labor is not estimated explicitly."
-  - "att_residue_untracked (the lumped residual carbon of U2 beyond the carbonate, gas and char, about 1.9 t/h) has no sink in the baseline: no cost is booked. The baseline remains zero."
+  - "att_residue_untracked (the lumped residual carbon of U2 beyond the carbonate, gas and char; flow in the generated reports) is disposed as solid waste at prices.disposal_solid (user decision 2026-12-18). Its composition is not characterized."
   - "The disposal prices (solid 40 USD/t, wastewater 4 USD/m3) are assumptions carried over from SaBRe; the solid fee has a tipping-fee cross-check, the wastewater fee has no adequate source (prices.disposal_*.source)."
   - "Not costed: feed receiving/storage and solids handling, chemical storage, off-gas handling (placeholder sensitivity only), CaCO3 product finishing."
   - "No CH4/CO revenue: reported experimental CH4/CO are outside the element-balanced model."
@@ -174,7 +192,7 @@ stream_prices:
   fresh_hcl: "prices.HCl_31 (0.20 USD/kg of 31 wt % solution); assumption with market-news cross-check in its source."
   fresh_oxalic_acid: "prices.oxalic_acid (0.60 USD/kg); assumption inside the U.S. range of its cross-check."
   h2_product: "The solved minimum selling price (ATTTEA.solve_price) per kg of product gas, restated per kg of H2."
-  caco3_cake: "Net price from caco3_sales: CaCO3 content sold at price_usd_per_metric_ton, the rest disposed at prices.disposal_solid (assumption, no buyer)."
+  caco3_cake: "Net price from caco3_sales: CaCO3 content sold at price_usd_per_metric_ton, the dry non-CaCO3 solids disposed at prices.disposal_solid (idealized component split, assumption, no buyer); S1, S3 and S4."
   scrubber_cake: "Net price from caco3_sales (as caco3_cake)."
   ree_product: "prices.REO (35 USD/kg REO, assumption) times the REO mass fraction of the product."
   att_char: "prices.att_char (0, assumption: taken as a sorbent for free)."
@@ -190,9 +208,9 @@ stream_prices:
   roaster_exhaust: "Internal transfer to the dedicated lime contactor."
   roaster_capture_lime: "Active Ca(OH)2 follows the scenario lime price; waste lime is free in the baseline."
   roaster_capture_vent: "Treated kiln gas vented separately from the hydrogen train."
-  roaster_capture_residue: "Off-site disposal at the existing wet solid disposal fee. No revenue."
+  roaster_capture_residue: "Net price from caco3_sales (as caco3_cake; user decision 2026-12-18, was disposed whole at prices.disposal_solid)."
   leach_co2: "CO2 of the REE leach to the atmosphere, no fee."
-  att_residue_untracked: "OPEN GAP: price 0 (user decision 2026-11-04, kept as a documented gap). The lumped residual carbon of U2 beyond the carbonate, gas and char has no measured sink; baseline cost remains zero."
+  att_residue_untracked: "prices.disposal_solid (40 USD/t; user decision 2026-12-18, replacing the 2026-11-04 zero-cost gap). Solid-waste disposal of the lumped residual carbon of U2 beyond the carbonate, gas and char; composition not characterized."
 
 utility_prices:
   natural_gas: "BioSTEAM default agent price, converted to USD/MJ LHV and applied to fuel = U2 duty / burner efficiency 0.90 (natural_gas_note above)."

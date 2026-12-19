@@ -89,27 +89,26 @@ def allocate_cement_heat(system):
                 installed_usd=used_kW / overlap * cfg["installed_usd_per_kW"])
 
 
-def evaluate_cement(system):
-    """Apply the existing DCF and GWP methods to the simulated S4 boundary."""
+def evaluate_cement(system, caco3_price=None):
+    """Apply the existing DCF and GWP methods to the simulated S4 boundary.
+    caco3_price [USD/t] replaces the tea.yaml CaCO3 price (price sensitivity only)."""
     heat = allocate_cement_heat(system)
     hours = system.operating_hours
     streams = inventory._streams(system)
     water = [s for s in system.feeds if s.ID.startswith("slaking_water_")]
     for stream in water:
         stream.price = tea._prices()["process_water"]
-    mineral_cakes = [streams[ID] for ID in _CAKES.values() if ID in streams]
-    # No separation in these three routes produces a commercial GCC stream.
-    # Residue haul and handling are outside the boundary: no cost or burden.
+    # The cakes follow the S1/S3 CaCO3 accounting (tea.yaml caco3_sales): idealized component split, CaCO3 sold,
+    # dry non-CaCO3 solids disposed. No separation unit is modeled; residue haul stays outside the boundary.
     evaluated = tea.evaluate_att_tea(
-        system, price_overrides={"CaOH2": 0.0}, caco3_sales=None, operating_hours=hours,
-        product_prices={s.ID: 0.0 for s in mineral_cakes},
+        system, price_overrides={"CaOH2": 0.0}, caco3_sales=scenarios.tea_config(caco3_price=caco3_price)["caco3_sales"],
+        operating_hours=hours,
         extra_capital=[("Cement indirect heat recovery and delivery", heat["installed_usd"],
                         "S3 installed screening allowance; cement.yaml")],
         extra_voc=[("Cement heat recovery: avoided LP steam", -heat["saved_usd_ph"] * hours),
                    ("Cement heat recovery: auxiliary electricity", heat["auxiliary_kW"] * bst.PowerUtility.price * hours)])
 
-    applied = lca.apply_att_gwp(system, overrides=scenarios.lca_overrides(), caco3_treatment="none",
-                                beneficial_use_streams=tuple(s.ID for s in mineral_cakes))
+    applied = lca.apply_att_gwp(system, overrides=scenarios.lca_overrides(), caco3_treatment="none")
     factors = applied["factors"]
     key = lca.KEY
     system.define_process_impact(key, "Cement slaking and wash water", "m3",
@@ -199,10 +198,11 @@ def _capacity_row(system, heat, ree_on):
     )
 
 
-def _coproduct_rows(system, ree_on, process_gwp):
+def _coproduct_rows(system, ree_on, process_gwp, sales):
+    """Outlet rows; the carbonate cakes split into sold CaCO3 and disposed dry solids (tea.yaml caco3_sales)."""
     streams = inventory._streams(system)
     headings = {
-        **{ID: "Mixed mineral residue, beneficial use" for ID in _CAKES.values()},
+        **{ID: "Mixed carbonate cake: CaCO3 sold, dry non-CaCO3 solids disposed" for ID in _CAKES.values()},
         "ree_product": "Saleable REO concentrate",
         "salt_cake": "Solid waste",
         "att_char": "Char outlet at zero price",
@@ -216,6 +216,7 @@ def _coproduct_rows(system, ree_on, process_gwp):
         system, original_ci=process_gwp, include_gcc=False, include_decomposition=False
     )["per_kg_h2"]["avoided_reo_production_emissions"] * h2
     stored = lca._LCA["carbon_storage"]["credit_stored_carbon"]
+    gcc_streams = avoided_emissions.assumptions()["avoided_gcc_production_emissions"]["product_streams"]
     for stream in system.products:
         ID = stream.ID
         if ID not in headings or not stream.F_mass:
@@ -234,15 +235,18 @@ def _coproduct_rows(system, ree_on, process_gwp):
             new_fossil_CaCO3_kg_per_h=new if ID == fossil_cake else 0.0,
             contained_REO_kg_per_h=stream.imass["REO"] if ID == "ree_product" else 0.0,
             selling_price_USD_per_kg_REO=tea._prices()["REO"] if ID == "ree_product" else 0.0,
-            selling_price_USD_per_wet_t=max(stream.price, 0.0) * 1e3,
-            disposal_fee_USD_per_wet_t=max(-stream.price, 0.0) * 1e3,
-            annual_revenue_USD=max(stream.price, 0.0) * wet * hours,
-            annual_disposal_USD=max(-stream.price, 0.0) * wet * hours,
+            sold_CaCO3_kg_per_h=sales[ID]["sold_caco3_kgph"] if ID in sales else 0.0,
+            disposed_kg_per_h=sales[ID]["disposed_kgph"] if ID in sales else (wet if stream.price < 0 else 0.0),
+            net_price_USD_per_wet_t=stream.price * 1e3,
+            annual_revenue_USD=(sales[ID]["revenue_usd_ph"] if ID in sales else max(stream.price, 0.0) * wet) * hours,
+            annual_disposal_USD=(sales[ID]["disposal_usd_ph"] if ID in sales else max(-stream.price, 0.0) * wet) * hours,
             storage_credit_kgCO2e_per_h=(
                 -lca._stored_carbon_kgph(system, (ID,)) * 44.0095 / 12.011
                 if stored and ID in lca._LCA["waste_management"]["landfill_streams"] else 0.0),
             RO1C_fossil_release_kgCO2e_per_h=new / stream.chemicals.CaCO3.MW * stream.chemicals.CO2.MW if ID == fossil_cake else 0.0,
-            displacement_credit_kgCO2e_per_h=-reo_credit if ID == "ree_product" else 0.0)
+            displacement_credit_kgCO2e_per_h=(-reo_credit if ID == "ree_product" else
+                                               -avoided_emissions.gcc_production_emissions((stream,))
+                                               if ID in gcc_streams else 0.0))
 
 
 def _comparison_row(name, ree_on, system, msp, process_gwp, include_gcc):
@@ -269,10 +273,10 @@ def run_comparison():
         process = _capacity_row(cement, heat, ree_on)
         capacity.append(process)
         gwp_cement = cement.get_net_impact(lca.KEY) / (process["H2_t_per_year"] * 1e3)
-        coproducts.extend(_coproduct_rows(cement, ree_on, gwp_cement))
+        coproducts.extend(_coproduct_rows(cement, ree_on, gwp_cement, result["caco3_sales"]))
         rows = ((land, msp, gwp, True),
                 (land, carbide["s3_MSP_usd_per_kg_H2"], carbide["s3_GWP_kg_per_kg_H2"], True),
-                (cement, result["msp"], gwp_cement, False))
+                (cement, result["msp"], gwp_cement, True))
         for name, (system, msp, gwp, gcc) in zip(cases, rows):
             cases[name].append(_comparison_row(name, ree_on, system, msp, gwp, gcc))
     return capacity, coproducts, [row for rows in cases.values() for row in rows]

@@ -29,9 +29,22 @@ def cement_thermo(thermo):
     return thermo.extended((cao, belite, sulfate, lime.copy("InactivePortlandite")))
 
 
-def active_lime_supply_kgph():
-    """Active Ca(OH)2 available from the two dust sources at the host boundary."""
-    annual_t = sum(dust["effective_CaOH2_t_per_year"] for dust in CEMENT["dust"].values())
+def dust_supply_t_per_year(dust_t_per_year=None):
+    """Active Ca(OH)2 supply of each dust source [t/yr]: cement.yaml, or the given {source: t/yr} (missing = 0)."""
+    if dust_t_per_year is None:
+        return {ID: float(dust["effective_CaOH2_t_per_year"]) for ID, dust in CEMENT["dust"].items()}
+    unknown = set(dust_t_per_year) - set(CEMENT["dust"])
+    if unknown:
+        raise ValueError(f"unknown dust sources {sorted(unknown)}")
+    supply = {ID: float(dust_t_per_year.get(ID, 0.0)) for ID in CEMENT["dust"]}
+    if min(supply.values()) < 0.0 or not sum(supply.values()):
+        raise ValueError("dust supplies must be nonnegative with a positive total")
+    return supply
+
+
+def active_lime_supply_kgph(dust_t_per_year=None):
+    """Active Ca(OH)2 available from the dust sources at the host boundary."""
+    annual_t = sum(dust_supply_t_per_year(dust_t_per_year).values())
     return 1000.0 * annual_t / CEMENT["operating_hours_per_year"]
 
 
@@ -59,18 +72,6 @@ class CementLimePreparation(bst.MixTank):
         self.temperature_K = cfg["temperature_K"]
         self.active_kmolph = 0.0
         self.water_demand_kgph = 0.0
-        dusts = CEMENT["dust"].values()
-        total = sum(dust["effective_CaOH2_t_per_year"] for dust in dusts)
-        self.dusts = []
-        for dust in dusts:
-            fractions = dust["dry_mass_fractions"]
-            free_cao = fractions["CementCaO"]
-            balance = sum(v for ID, v in fractions.items() if ID != "CementCaO")
-            composition = {ID: v * (1.0 - free_cao) / balance
-                           for ID, v in fractions.items() if ID != "CementCaO"}
-            composition["CementCaO"] = free_cao
-            self.dusts.append((dust["effective_CaOH2_t_per_year"] / total, composition))
-
         self.ckd_hydrate = bst.Stream(None)
         self.cbpd_wash = bst.Stream(None)
         self.ckd_water = bst.Stream(None)
@@ -87,6 +88,22 @@ class CementLimePreparation(bst.MixTank):
                                    P=101325.0 + cfg["pump_pressure_rise_Pa"])
         for name in ("filter", "ckd_conveyor", "cbpd_conveyor", "wash_tank", "pump"):
             self.register_auxiliary(getattr(self, name), name)
+        self.set_dust_supply()
+
+    def set_dust_supply(self, dust_t_per_year=None):
+        """Split the active lime between CKD and CBPD in proportion to their supplies (cement.yaml by default)."""
+        cfg = CEMENT["lime_preparation"]
+        supply = dust_supply_t_per_year(dust_t_per_year)
+        total = sum(supply.values())
+        self.dusts = []
+        for ID, dust in CEMENT["dust"].items():
+            fractions = dust["dry_mass_fractions"]
+            free_cao = fractions["CementCaO"]
+            balance = sum(v for i, v in fractions.items() if i != "CementCaO")
+            composition = {i: v * (1.0 - free_cao) / balance
+                           for i, v in fractions.items() if i != "CementCaO"}
+            composition["CementCaO"] = free_cao
+            self.dusts.append((supply[ID] / total, composition))
 
         # Determine the feed split on one kg of gross active lime. A dilute
         # mixed CBPD liquor retains dissolved salt and lime in its cake pores.
@@ -104,8 +121,9 @@ class CementLimePreparation(bst.MixTank):
         dissolved = dissolved_salts + self.cbpd_dissolved_lime
         suspended = cbpd_dry + cbpd_active * self.water_per_active - dissolved
         cake_water = cfg["cbpd_cake_water_fraction"]
-        self.cbpd_liquid_retention = cake_water * suspended / (
+        self.cbpd_liquid_retention = (cake_water * suspended / (
             self.cbpd_liquid_water - cake_water * (self.cbpd_liquid_water + dissolved))
+            if cbpd_active else 0.0)                     # no CBPD: no wash liquor
         if not 0.0 <= self.cbpd_liquid_retention <= 1.0:
             raise ValueError("CBPD wash water cannot satisfy the configured cake moisture.")
         self.loss_fraction = self.cbpd_dissolved_lime * (1.0 - self.cbpd_liquid_retention)

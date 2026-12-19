@@ -17,16 +17,17 @@ class TestREOCredit(unittest.TestCase):
         streams = inventory._streams(sys)
         result = avoided.calculate_avoided_emissions(sys, original_ci=10.)
         # Independent reported flow pin, unaffected by heat-integration releases.
-        self.assertAlmostEqual(result['activity']['contained_reo_kgph'], 2.599737900606, delta=1e-5)
-        self.assertAlmostEqual(result['activity']['potential_reo_kgCO2eph'], 54.80247494477, places=8)
-        self.assertAlmostEqual(result['per_tonne_dry']['avoided_reo_production_emissions'], 10.896922344, places=8)
-        self.assertAlmostEqual(result['per_tonne_wet_presscake']['avoided_reo_production_emissions'], 2.582570595528, places=8)
+        # 2026-12-18: calibrated 39.4 % REE recovery (was 60 %) and re-derived common feed.
+        self.assertAlmostEqual(result['activity']['contained_reo_kgph'], 1.065726336581, delta=1e-5)
+        self.assertAlmostEqual(result['activity']['potential_reo_kgCO2eph'], 22.46551117512, places=8)
+        self.assertAlmostEqual(result['per_tonne_dry']['avoided_reo_production_emissions'], 7.16193, places=8)
+        self.assertAlmostEqual(result['per_tonne_wet_presscake']['avoided_reo_production_emissions'], 1.69737741, places=8)
         # TREE reconstructed on the configured oxide basis must close.
         self.assertAlmostEqual(streams['att_sargassum_feed'].imass['REO']/1.169,
                                (streams['ree_product'].imass['REO']+streams['att_char'].imass['REO'])/1.169, places=10)
         evaluated = tea.evaluate_att_tea(sys, **scenarios.tea_config())
         product = streams['ree_product']
-        self.assertAlmostEqual(product.cost * evaluated['tea'].operating_hours, 720647.35, delta=1.)
+        self.assertAlmostEqual(product.cost * evaluated['tea'].operating_hours, 295419.34, delta=1.)
         off_streams = inventory._streams(self.systems[1])
         self.assertAlmostEqual(off_streams['att_sargassum_feed'].imass['REO'],
                                off_streams['att_char'].imass['REO'], places=10)

@@ -215,11 +215,11 @@ def _worker(ash, ree):
     m = dict(dry_feed_kgph=dry, DAF_kgph=u2._daf_sargassum_kgph,
              wet_feed_kgph=float(feed.F_mass), feed_moisture_fraction=float(feed.imass['Water'])/feed.F_mass,
              dried_feed_moisture_fraction=float(dried.imass['Water'])/dried.F_mass,
-             ash_fraction_measured=sum(float(feed.imass[k]) for k in ('Ash', 'NaCl', 'KCl', 'REO'))/dry,
+             ash_fraction_measured=sum(float(feed.imass[k]) for k in ('Ash', 'CaO', 'NaCl', 'KCl', 'REO'))/dry,
              operating_hours=float(system.operating_hours), gross_NaOH_kgph=float(u2.ins[0].imass['NaOH']),
              fresh_NaOH_kgph=float(streams['fresh_naoh_solid'].imass['NaOH']),
              recycled_NaOH_kgph=float(streams['naoh_recycle'].imass['NaOH']),
-             CaOH2_kgph=sum(float(streams[k].imass['CaOH2']) for k in ('lime', 'scrubber_lime')),
+             CaOH2_kgph=sum(float(streams[k].imass['CaOH2']) for k in ('lime', 'scrubber_lime', 'roaster_capture_lime') if k in streams),
              CaCO3_kgph=sum(float(s.imass['CaCO3']) for s in system.products),
              Na2CO3_formed_kgph=float(u2.outs[1].imass['Na2CO3']-u2.ins[0].imass['Na2CO3']),
              Na2CO3_dissolution_kgph=float(units['D1'].outs[0].imass['Na2CO3']),
@@ -361,8 +361,10 @@ def _hashes(paths):
 
 def screening_case(ash):
     """Analytical gas-only calculation, independent of flowsheet feasibility."""
-    daf = 5029.17*(1-ash)
-    row = dict(ash_fraction=ash, dry_feed_kgph=5029.17, DAF_kgph=daf,
+    from biorefineries.ATT.analyses import scenarios
+    dry = scenarios.dry_feed_kgph()
+    daf = dry * (1 - ash)
+    row = dict(ash_fraction=ash, dry_feed_kgph=dry, DAF_kgph=daf,
                status='Analytical screening only; not a BioSTEAM result')
     for gas, y, mw in (('H2', 54.15, 2.01588), ('CH4', .60, 16.04246), ('CO2', .77, 44.0095)):
         row[f'{gas}_mmol_per_g_dry'] = y*(1-ash)
@@ -444,7 +446,7 @@ def _report(frame, cases, reproduction, provenance, failures):
         'Research-stage sensitivity using the existing process topology, thermodynamics, TEA and LCA. '
         'Baseline YAML and original UCLA reference data are unchanged. Values are model outputs, not experimentally validated plant performance.',
         '## Composition and fixed assumptions',
-        'At fixed 5,029.17 kg/h dry presscake, Ash is replaced by organic matter in proportion to each original non-ash component. '
+        'At fixed dry presscake throughput, ash is replaced by organic matter in proportion to each original non-ash component. '
         'All fractions sum to one. Organic C/H/O/N ratios per kg DAF are preserved because component formulas and their relative masses are unchanged. '
         'This is a synthetic ash-only sensitivity, not a measured reconstruction of the UCLA feedstock. '
         'The 16.7% ash value is user supplied; the original experimental workbook is neither modified nor reinterpreted. '
@@ -486,7 +488,7 @@ def _report(frame, cases, reproduction, provenance, failures):
                    'char_dry_kgph','untracked_organics_kgph','purge_kgph','fresh_water_kgph'], process),
             'Na2CO3 generation is tied to fixed gross NaOH conversion, not proportional to DAF. '
             'Scrubber lime follows gas CO2; C1 lime follows the converged carbonate liquor. '
-            'Filtration entrainment, washing, salt removal and the REE leach return interact with NaOH makeup and purge. '
+            'Filtration entrainment, washing and salt removal affect NaOH makeup and purge. Spent leachate goes to wastewater treatment. '
             'All liquor, purge, salt, condensate, ash and product compositions are in the component-level streams CSV. '
             'The sodium/calcium ledger, water balance and carbon-fate CSVs give independent accounting views.',
             'Fresh-water makeup excludes water arriving in the wet seaweed and chemical solutions/paste. '

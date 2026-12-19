@@ -29,7 +29,8 @@ Layout (keys of ``output_dir``)::
     s3_figures/                s3_figures     the 10-page S3 figure PDF (analyses/s3_figures.py)
     s3_results/                s3_results     S3 industrial heat cases and tables (analyses/s3_results.py)
     s4_cement/                 s4_cement      Cement capacity, coproducts and final S1/S3/S4 comparison
-    comprehensive_report/      comprehensive_report   the S1/S2/S3 HTML report with its CSV tables
+    sensitivity/               sensitivity    scale and CaCO3-price sensitivity (analyses/scale_price_sensitivity.py)
+    comprehensive_report/      comprehensive_report   the S1/S3/S4 HTML report, figures and figure data
     avoided_emissions/         avoided_emissions      opt-in expanded-CI report, figures and sensitivity
     treatment_report/          treatment_report       treatment-basis screening tables
     validation/                validation     run summary, tests and QC tally
@@ -63,6 +64,7 @@ SUBDIRS = {
     "s3_figures": "s3_figures",
     "s3_results": "s3_results",
     "s4_cement": "s4_cement",
+    "sensitivity": "sensitivity",
     "comprehensive_report": "comprehensive_report",
     "avoided_emissions": "avoided_emissions",
     "treatment_report": "treatment_report",

@@ -41,10 +41,11 @@ def save_csv(path, rows):
         writer.writerows(rows)
 
 
-def calculate_case(baseline, common, policies):
-    """Use the ATT model's shared supplemental calculation."""
+def calculate_case(baseline, common, policies, include_storage_credit_in_45v_ci=False):
+    """Use the ATT model's shared supplemental calculation (see calculate_att_ccs_case for the 45V CI option)."""
     from biorefineries.ATT.system import calculate_att_ccs_case
-    return calculate_att_ccs_case(baseline, common, policies)
+    return calculate_att_ccs_case(baseline, common, policies,
+                                  include_storage_credit_in_45v_ci=include_storage_credit_in_45v_ci)
 
 
 def waterfall_rows(case, policy, metric):
@@ -78,12 +79,15 @@ def waterfall_rows(case, policy, metric):
     return rows
 
 
-def collect(workbook_v, workbook_q, model, scenario='S3'):
+def collect(workbook_v, workbook_q, model, scenario='S3', include_storage_credit_in_45v_ci=False):
     """Audit source formulas/caches and reconcile against the saved model inventory.
 
     Reproduce workbook targets independently, then apply their assumptions to
     full-precision model baselines and combustion inventories for the report.
     ``scenario`` selects the model baseline (S3, or S1, S2 or S4 with the same method).
+    The workbook reproduction always uses the workbooks' own 45V CI (storage credit kept);
+    ``include_storage_credit_in_45v_ci`` sets the 45V CI of the model cases (default: storage
+    credit added back, see system.calculate_att_ccs_case).
     """
     books, cells, sources = {}, [], []
     for policy, path in [('45V', workbook_v), ('45Q', workbook_q)]:
@@ -100,7 +104,7 @@ def collect(workbook_v, workbook_q, model, scenario='S3'):
                             raise ValueError(f'{path.name}: recalculate missing Excel cache at {s.title}!{cell.coordinate}')
                         cells.append(dict(policy=policy, workbook=path.name, sheet=s.title,
                                           cell=cell.coordinate, formula_or_input=cell.value, cached_value=cached))
-        for source_row, row in enumerate(values['source'].iter_rows(min_row=2, values_only=True), 2):
+        for source_row, row in enumerate(values['source'].iter_rows(min_row=2, max_col=6, values_only=True), 2):
             if row[0] is not None:
                 calc_row = {2:9,3:10,4:11,5:12,6:13,7:14,8:15,9:16}.get(source_row)
                 active = books[policy]['S3+CCS'][f'B{calc_row}'] if calc_row else row[1]
@@ -132,7 +136,8 @@ def collect(workbook_v, workbook_q, model, scenario='S3'):
         # PWA and other eligibility are independently assumed, as requested.
         policies = {'45V': dict(duration=v[59], pwa=True),
                     '45Q': dict(duration=q[59], pwa=q[52]=='Yes', base_rate=q[53], threshold=q[50], other_eligibility=q[69]=='Yes')}
-        r = calculate_case(b, common, policies)
+        # The workbooks' own 45V CI keeps the biogenic storage credit.
+        r = calculate_case(b, common, policies, include_storage_credit_in_45v_ci=True)
         expected = {13: common['capture_cost']+common['transport_cost']+common['storage_cost'],
                     16: common['capture_ef']+common['transport_storage_ef'], 18:r['captured'],
                     19:r['residual'], 20:r['transported'], 21:r['stored'],
@@ -210,11 +215,13 @@ def collect(workbook_v, workbook_q, model, scenario='S3'):
         check(name, 'ATT discount rate', common['discount_rate'], financial['IRR'])
         check(name, 'ATT lifetime', common['lifetime'], financial['duration'][1]-financial['duration'][0])
         workbook_result = r
-        model_baseline = dict(b, **{k: references[k] for k in BASE_ROWS})
+        model_baseline = dict(b, **{k: references[k] for k in BASE_ROWS},
+                              storage=-carbon['existing_storage_credit'])
         model_common = dict(common, **{k: references[k] for k in ('ng', 'h2_kgph', 'hours')})
         model_common.update(discount_rate=financial['IRR'],
                             lifetime=financial['duration'][1]-financial['duration'][0])
-        r = calculate_case(model_baseline, model_common, policies)
+        r = calculate_case(model_baseline, model_common, policies,
+                           include_storage_credit_in_45v_ci=include_storage_credit_in_45v_ci)
         r['inventory'] = dict(fired=fired, boiler=boiler, total=model_ng, combustion_ef=ef)
         r['workbook'] = workbook_result
         cases.append(r)
@@ -270,6 +277,7 @@ def supporting_tables(cases):
                           ('Applicable statutory credit percentage',100*p['tier'],'%'),
                           ('Avoided CaCO₃ credit added back',b['gcc'],'kg CO₂e/kg H₂'),
                           ('Avoided REO credit added back',b['reo'],'kg CO₂e/kg H₂'),
+                          ('Biogenic carbon storage credit added back',p['storage_added_back'],'kg CO₂e/kg H₂'),
                           ('Other CI boundary adjustment',b['ci_adjustment'],'kg CO₂e/kg H₂')]+pspecs
             else:
                 pspecs = [('CO₂ capture source','Industrial natural gas combustion flue gas','pathway'),
@@ -456,7 +464,8 @@ def render_section(cases, tables, assets, out, relative, sources, baselines, pro
                           [('parameter','Parameter'),('on','REO ON'),('off','REO OFF'),('unit','Unit')])
     body += policy_table('45V')
     body += ('<p>Estimated CI = post-CCS net GWP + avoided conventional CaCO₃ production credit + avoided conventional REO '
-             'production credit + the workbook’s zero other-boundary adjustment. This is a <b>preliminary CI screening estimate</b>, '
+             'production credit + biogenic carbon storage credit + the workbook’s zero other-boundary adjustment; the CI '
+             'holds no avoided-production or storage credit (the source workbooks keep the storage credit). This is a <b>preliminary CI screening estimate</b>, '
              'not a formally verified 45VH2-GREET carbon intensity. '+
              '; '.join(f'{r["case"]}: CI {r["policies"]["45V"]["ci"]:.9f} kg CO₂e/kg H₂, '
                        f'{100*r["policies"]["45V"]["tier"]:g}% of the nominal $0.60 base' for r in cases)+'.</p>'
@@ -626,8 +635,8 @@ def s4_model():
     """Build the collect() inputs for S4 from the S4 cement model, in memory.
 
     Residual fuel is the S4 direct-fired heat and the LP steam left after cement
-    heat recovery, as fuel LHV. The S4 cakes are unsaleable mixed residue, so the
-    main CI has no GCC displacement credit, as in analyses/s4_cement.py.
+    heat recovery, as fuel LHV. The S4 cakes follow the idealized S1/S3 CaCO3 sales
+    accounting, and the main CI includes the same GCC displacement credit, as in analyses/s4_cement.py.
     """
     from biorefineries.ATT.analyses import avoided_emissions, inventory, lca
     from biorefineries.ATT.analyses.s4_cement import evaluate_cement
@@ -640,12 +649,13 @@ def s4_model():
         h2 = float(inventory._streams(system)['h2_product'].imass['H2'])
         process_gwp = system.get_net_impact(lca.KEY) / (h2 * system.operating_hours)
         credits = avoided_emissions.calculate_avoided_emissions(
-            system, original_ci=process_gwp, include_gcc=False, include_decomposition=False)['per_kg_h2']
+            system, original_ci=process_gwp, include_gcc=True, include_decomposition=False)['per_kg_h2']
         fired = heat['fired_kW'] / float(gas['burner_efficiency'])
         boiler = heat['remaining_steam_kW'] / float(gas['boiler_efficiency'])
         cases.append(dict(scenario='S4', ree_enabled=enabled, dcf_msp_usd_per_kg_H2=result['msp'],
                           h2_kg_per_hour=h2, operating_hours=system.operating_hours))
         main_ci.append(dict(scenario='S4', ree_enabled=enabled, basis='per_kg_h2', main_CI=credits['main_CI'],
+                            existing_storage_credit=credits['existing_storage_credit'],
                             avoided_gcc_production_emissions=credits['avoided_gcc_production_emissions'],
                             avoided_reo_production_emissions=credits['avoided_reo_production_emissions']))
         performance.append(dict(scenario='S4', ree_enabled=str(enabled), fired_NG_LHV_kW=fired,
@@ -658,11 +668,12 @@ def s4_model():
                             dcf_financial_assumptions=[dict(parameter=k, value=v) for k, v in financial.items()]))
 
 
-def current_cases(workbook_v, workbook_q, scenarios=('S1', 'S2', 'S3', 'S4')):
+def current_cases(workbook_v, workbook_q, scenarios=('S1', 'S2', 'S3', 'S4'), include_storage_credit_in_45v_ci=False):
     """Apply the workbook CCS and 45V/45Q basis to each scenario of the current model."""
     model = current_model() if set(scenarios) - {'S4'} else None
     s4 = s4_model() if 'S4' in scenarios else None
-    return {scenario: collect(Path(workbook_v), Path(workbook_q), s4 if scenario == 'S4' else model, scenario)[0]
+    return {scenario: collect(Path(workbook_v), Path(workbook_q), s4 if scenario == 'S4' else model, scenario,
+                              include_storage_credit_in_45v_ci=include_storage_credit_in_45v_ci)[0]
             for scenario in scenarios}
 
 

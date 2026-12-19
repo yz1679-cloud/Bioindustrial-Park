@@ -15,7 +15,7 @@ _ASSAY_ORIGIN = {
     "O": "Organic ratios and formulas for carbohydrates, mannitol, protein and OtherSolids",
     "Na": "Retained ash split and NaCl proxy. Raw-to-presscake salt retention is unknown",
     "K": "Retained ash split and KCl proxy. Raw-to-presscake salt retention is unknown",
-    "Ca": "Native calcium is unrepresented in atomless Ash",
+    "Ca": "Native CaO equivalent bounded by the raw assay and available insoluble ash",
     "Mg": "Native magnesium is unrepresented in atomless Ash",
 }
 
@@ -172,7 +172,7 @@ def _physical_metrics(data, enabled):
         "Wet presscake": feed["TOTAL"],
         "Dry presscake": feed["TOTAL"] - feed["Water"],
         "Inorganic feed (incl. REO)": sum(feed.get(ID, 0.0) for ID in _SARGASSUM_ASH_IDS),
-        "Insoluble native mineral proxy": feed["Ash"],
+        "Insoluble native mineral proxy": feed.get("Ash", 0.0) + feed.get("CaO", 0.0),
         "Organic carbon in feed": _element_mass(organic, chemistry, "C"),
         "H2 at U2 outlet": gas["H2"],
         "CH4 at U2 outlet": gas[_GAS_IDS["CH4"]],
@@ -187,7 +187,7 @@ def _physical_metrics(data, enabled):
         "Total REO-containing product": products["reo_stream_kgph"],
         "CaCO3 component in cakes": products["caco3_component_kgph"],
         "Insoluble solids entering D1": sum(coke.get(ID, 0.0) for ID in
-                                            ("Ash", "REO", "Char", "CharN", "CharS")),
+                                            ("Ash", "CaO", "REO", "Char", "CharN", "CharS")),
         "Organic char component": char["Char"],
         "Dry char cake": char["TOTAL"] - char["Water"],
         "Wet char cake": char["TOTAL"],
@@ -324,7 +324,7 @@ def compare(baseline, updated):
         ("Effective TREE recovery (REE On)",
          baseline["details"]["True"]["base"]["products"]["reo_component_kgph"] / old[2]["REO"],
          case["products"]["reo_component_kgph"] / new[2]["REO"],
-         "kg TREE/kg incoming TREE", "Revised target is 60% of TREE in dry presscake", "LC2, RO1, TEA, avoided REO credit"),
+         "kg TREE/kg incoming TREE", "Calibrated to the UCLA calcine yield and grade (att.yaml overall_recovery)", "LC2, RO1, TEA, avoided REO credit"),
         ("REO/TREE", _ree_parameter(baseline, "REO_per_TREE"), _ree_parameter(updated, "REO_per_TREE"),
          "kg oxide equivalent/kg TREE", "Existing oxide-equivalent factor", "data/att.yaml, system.py, LC2"),
     ]

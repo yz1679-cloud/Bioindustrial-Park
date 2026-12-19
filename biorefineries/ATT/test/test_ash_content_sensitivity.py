@@ -17,9 +17,10 @@ class TestAshContentSensitivity(unittest.TestCase):
         cls.repeated = run_case(0.25, True)
 
     def test_reported_gas_production_from_experiment(self):
-        # 5029.17 kg dry/h, 54.15/0.60 mmol/g DAF; textbook MW [g/mol].
-        reference = {0.25: (411.737778256, 36.306116351),
-                     0.167: (457.303425716, 40.323993227)}
+        # Common S4-limited feed, UCLA yields per g DAF and textbook gas MW.
+        # 2026-12-18: feed re-derived after the REE recovery calibration (3136.7402 -> 3136.7957 kg/h dry).
+        reference = {0.25: (256.809232803, 22.644863742),
+                     0.167: (285.229454567, 25.15089533)}
         for case in self.cases:
             m = case['process']
             for gas, expected in zip(('H2', 'CH4'), reference[case['ash_fraction']]):
@@ -32,11 +33,11 @@ class TestAshContentSensitivity(unittest.TestCase):
         for case in self.cases:
             m = case['process']
             self.assertAlmostEqual(sum(case['dry_composition'].values()), 1., delta=1e-12)
-            self.assertAlmostEqual(m['dry_feed_kgph'], 5029.17, delta=1e-7)
+            self.assertAlmostEqual(m['dry_feed_kgph'], 3136.795692659, delta=1e-7)
             self.assertAlmostEqual(m['feed_moisture_fraction'], .763, delta=1e-10)
             self.assertAlmostEqual(m['dried_feed_moisture_fraction'], .5, delta=1e-10)
             self.assertAlmostEqual(m['ash_fraction_measured'], case['ash_fraction'], delta=1e-10)
-            self.assertAlmostEqual(m['gross_NaOH_kgph'], 5029.17, delta=1e-6)
+            self.assertAlmostEqual(m['gross_NaOH_kgph'], m['dry_feed_kgph'], delta=1e-6)
             self.assertEqual(m['operating_hours'], 7920.)
 
     def test_unit_and_boundary_mass_element_conservation(self):

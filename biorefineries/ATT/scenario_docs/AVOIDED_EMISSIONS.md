@@ -77,18 +77,16 @@ The original uncredited ATT CI remains available for comparisons.
 
 The active recovery is performance-specified. Incoming TREE is assumed enriched
 seaweed loading (737 ppm dry basis), represented from the inlet onward as an
-inert oxide-equivalent component with REO/TREE = 1.169. REE On recovers 60%
-of incoming dry-presscake TREE, and the existing oxalate dose is checked for
+inert oxide-equivalent component with REO/TREE = 1.169. REE On recovers a calibrated 39.4%
+(modeling assumption) of incoming dry-presscake TREE, and the existing oxalate dose is checked for
 sufficiency. REE Off keeps the full oxide equivalent in the residue.
-The configured 1.31 wt% REO grade is imposed by mineral filler;
-existing documentation flags the experimental TREE versus REO assay basis.
-Element-specific REE composition and oxidation reactions are absent. Oxygen
-is already included in the inlet oxide-equivalent mass carved from Ash; no
-additional oxide oxygen is taken from roaster air. Conservation can therefore
-be verified for the REO pseudo-component and its configured TREE equivalent,
-not for individual rare earth elements or experimentally measured oxidation.
+The calcined product grade follows recovered REO, calcium coprecipitation
+and entrained salts. The UCLA assay of about 1.3 wt% elemental REE
+(approximately 1.51 wt% REO) is a comparison point. The Nd₂O₃ proxy
+allows an atom balance through the recovery train. Individual rare
+earth species and oxidation states remain unresolved.
 Current process quantities and unit balances are in
-[the comprehensive report](../results/ATT_S1_S2_S3_Comprehensive_Report.html).
+[the comprehensive report](../results/comprehensive_report/ATT_S1_S3_S4_Comprehensive_Report.html).
 
 ## Beach decomposition
 

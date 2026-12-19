@@ -5,11 +5,13 @@ dust:
   # Complete hydration implies 14.04% CKD, 44.75% CBPD and 17.29% blended active
   # Ca(OH)2 in the hydrated dry solids, before salt removal. The raw blend has 13.66% free CaO.
   CKD:
+    host: South Carolina cement plant      # user decision 2026-12-18; labels the scale sensitivity
     effective_CaOH2_t_per_year: 22293
     # Representative CaCO3-equivalent assay from 11.2% CO3, retaining the S4 free-CaO basis.
     # Zinck and Griffith, Table 2: https://www.asrs.us/wp-content/uploads/2021/09/2618-Zinck.pdf#page=6
     dry_mass_fractions: {CementCaO: 0.11, CaCO3: 0.1868, LimeInerts: 0.7032}
   CBPD:
+    host: Alabama cement plant             # user decision 2026-12-18; labels the scale sensitivity
     effective_CaOH2_t_per_year: 8411
     # Materials 2023, 16(1), 316, Table 1 (https://doi.org/10.3390/ma16010316).
     # Use 38% free CaO. Normalize the measured non-free-lime phases to the balance.
@@ -58,5 +60,12 @@ heat:
   # S3 screening allowances, applied on useful heat delivered by the installed train.
   installed_usd_per_kW: 500
   auxiliary_kW_per_kW: 0.01
-# Mixed mineral residues go to a provisional non-calcining beneficial-use outlet.
-# Their haul and handling are outside the system boundary: no TEA cost and no LCA burden.
+# Mixed carbonate cakes (C1, SCRUB, RO1C) follow the S1/S3 CaCO3 accounting (tea.yaml caco3_sales, user decision
+# 2026-12-18, replacing the zero-cost, zero-revenue outlet): an IDEALIZED component-based recovery and sale. The CaCO3
+# component (incoming dust carbonate and newly formed carbonate) is sold at the CaCO3 price; the dry non-CaCO3 solids
+# are disposed at prices.disposal_solid with the landfill factor. No separation, purification or haul is modeled.
+# Carbon permanence (assumed, unverified): only the CaCO3 newly formed from ATT CO2 in the C1 and SCRUB cakes is
+# credited as stored biogenic carbon, as in S1/S3; the incoming dust carbonate is not credited. The RO1C carbonate
+# (fossil oxalate carbon) shares this fate: it is not released and earns no credit. A calcining end use, such as kiln
+# raw meal, would release the stored CO2 and remove the credit. The sold CaCO3 earns the S1/S3 GCC displacement
+# credit (lca.yaml avoided_gcc_production_emissions), which is separate from the storage credit.

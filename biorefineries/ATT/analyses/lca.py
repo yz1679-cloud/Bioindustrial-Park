@@ -80,7 +80,6 @@ _STAGES = {
     "Electricity: chilled-water supply": "Purchased electricity",
     "Wastewater treatment": "Waste management",
     "Landfill: solid residues": "Waste management",
-    "Biogenic carbon stored in beneficial-use solids (credit)": "Stored biogenic carbon",
     "Cement slaking and wash water": "Water supply",
     "Cement heat recovery: avoided LP steam": "Onsite fuel combustion and natural gas supply chain",
     "Cement heat recovery: auxiliary electricity": "Purchased electricity",
@@ -142,11 +141,34 @@ def _wastewater_oxalate_co2_kgph(brine):
     return float(carbon * brine.chemicals.CO2.MW * fraction)
 
 
-def _landfill_kgph(sys, beneficial_use_streams=()):
+def caco3_cake_split(cake, saleable_fraction=1.0, disposal_of_sold_caco3=False, dispose_non_caco3_mass=True,
+                     dispose_moisture=False, **_):
+    """
+    Idealized component split of one CaCO3-containing cake (tea.yaml caco3_sales) [kg/h]: (sold CaCO3, disposed mass).
+    The saleable fraction of the CaCO3 component (pre-existing lime carbonate and newly formed carbonate) is sold;
+    the other solids (excess Ca(OH)2, entrained alkali, inerts, unsold CaCO3) are disposed. Moisture is disposed only
+    with dispose_moisture. No separation unit is modeled. Shared by the TEA (fees) and the LCA (landfill mass).
+    """
+    fraction = float(saleable_fraction)
+    if not 0.0 <= fraction <= 1.0:
+        raise ValueError("CaCO3 saleable fraction must be between zero and one")
+    caco3 = float(cake.imass["CaCO3"])
+    sold = fraction * caco3
+    water = 0.0 if dispose_moisture else float(cake.imass["Water"])
+    disposed = ((float(cake.F_mass) - water - caco3 if dispose_non_caco3_mass else 0.0)   # non-CaCO3 solids
+                + (caco3 - sold)                                                         # unsold CaCO3
+                + (sold if disposal_of_sold_caco3 else 0.0))
+    return sold, disposed
+
+
+def _landfill_kgph(sys):
+    """Disposed solid mass: whole landfill streams, but only the disposed part of the CaCO3-sales cakes."""
     s = inv._streams(sys)
     products = {p.ID for p in sys.products}
-    return sum(float(s[ID].F_mass) for ID in _LCA["waste_management"]["landfill_streams"]
-               if ID in products and ID not in beneficial_use_streams)
+    sales = load_assumptions("tea.yaml")["caco3_sales"]
+    sold_cakes = sales["streams"] if sales["enabled"] else ()
+    return sum(caco3_cake_split(s[ID], **sales)[1] if ID in sold_cakes else float(s[ID].F_mass)
+               for ID in _LCA["waste_management"]["landfill_streams"] if ID in products)
 
 
 def _ro1_fossil_co2_kgph(roaster):
@@ -194,7 +216,7 @@ def _cooling_water_kWh_per_kg():
 # Factors -> BioSTEAM
 # ---------------------------------------------------------------------------
 
-def apply_att_gwp(sys, lime_source=None, overrides=None, *, caco3_treatment=None, beneficial_use_streams=()):
+def apply_att_gwp(sys, lime_source=None, overrides=None, *, caco3_treatment=None):
     """
     Set all GWP100 characterization factors on the frozen system.
     """
@@ -272,23 +294,20 @@ def apply_att_gwp(sys, lime_source=None, overrides=None, *, caco3_treatment=None
         sys.define_process_impact(KEY, _WASTEWATER_OXALATE_CO2, "kg CO2",
                                   lambda: _wastewater_oxalate_co2_kgph(brine) * hours, 1.0)
     sys.define_process_impact(KEY, "Landfill: solid residues", "kg",
-                              lambda: _landfill_kgph(sys, beneficial_use_streams) * hours, f["inert_landfill"])
+                              lambda: _landfill_kgph(sys) * hours, f["inert_landfill"])
+    stored = 1.0 if _LCA["carbon_storage"]["credit_stored_carbon"] else 0.0
     capture = inv._units(sys).get("RO1C")
     if capture is not None:
         sys.define_process_impact(KEY, _RO1_FOSSIL_CO2, "kg CO2",
                                   lambda: float(capture.outs[0].imass["CO2"]) * hours, 1.0)
+        # The RO1C carbonate shares the fate of the C1/SCRUB cakes, so one permanence switch governs both.
+        # Stored fossil carbon is not released and earns no credit; the biogenic carbonate is a removal credit.
         sys.define_process_impact(KEY, _RO1_DISPOSAL_CO2, "kg CO2",
-                                  lambda: _ro1_carbonate_co2_kgph(capture) * hours, 1.0)
-    stored = 1.0 if _LCA["carbon_storage"]["credit_stored_carbon"] else 0.0
-    remaining_storage = tuple(ID for ID in _LCA["waste_management"]["landfill_streams"]
-                              if ID not in beneficial_use_streams)
+                                  lambda: (1.0 - stored) * _ro1_carbonate_co2_kgph(capture) * hours, 1.0)
+    # Covers the landfilled solids and the sold CaCO3 of the cakes (S1, S3 and S4 alike): only newly mineralized
+    # Sargassum carbon counts; the lime carbonate and the soluble Na2CO3 are excluded (_stored_carbon_kgph).
     sys.define_process_impact(KEY, "Biogenic carbon stored in landfilled solids (credit)", "kg CO2",
-                              lambda: -stored * _stored_carbon_kgph(sys, remaining_storage)
-                              * 44.0095 / 12.011 * hours, 1.0)
-    if beneficial_use_streams:
-        sys.define_process_impact(KEY, "Biogenic carbon stored in beneficial-use solids (credit)", "kg CO2",
-                                  lambda: -stored * _stored_carbon_kgph(sys, beneficial_use_streams)
-                                  * 44.0095 / 12.011 * hours, 1.0)
+                              lambda: -stored * _stored_carbon_kgph(sys) * 44.0095 / 12.011 * hours, 1.0)
     # Natural gas displaced by the PSA tail gas burned in the U2 burner (fuel basis, MJ).
     sys.define_process_impact(KEY, "Natural gas displaced by PSA tail gas (burned in U2)", "MJ fuel",
                               lambda: -inv.get_att_tail_gas_offset(sys)["offset_MJph"] * hours, ng)
@@ -607,9 +626,10 @@ def get_att_lca_data_gaps(sys, applied):
          "Spain plant-data LCA; product hydrate form and allocation must be verified", "MEDIUM"),
         ("REE leach water", "NO FACTOR: counted as 0; zero fresh flow in the baseline", float("nan"),
          "condensate supplies the baseline leach water; the water-supply factor is not applied to fresh leach water", "LOW"),
-        ("Untracked organic residue (att_residue_untracked)", "NO SINK, no cost and no impact", untracked_CO2_per_kg_dry,
-         "indicative: its carbon as CO2 if fully oxidized (biogenic, not counted); CH4 from degradation, or a landfill storage credit, "
-         "are not quantified", "HIGH"),
+        ("Untracked organic residue (att_residue_untracked)", "SOLID-WASTE DISPOSAL: inert-landfill factor, no storage credit",
+         untracked_CO2_per_kg_dry,
+         "indicative: its carbon as CO2 if fully oxidized (biogenic, not counted); CH4 from degradation is not quantified",
+         "HIGH"),
         ("Model off-gas CH4 if vented", "NOT IN BASELINE GWP (baseline burns the off-gas in the U2 burner)", ch4_model,
          "indicative: model off-gas CH4 x GWP100 27.0 (AR6 non-fossil); burning gives biogenic CO2 (0)",
          "HIGH if vented instead of burned"),

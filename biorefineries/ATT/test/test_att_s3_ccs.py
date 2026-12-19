@@ -4,6 +4,8 @@ The updated capture emission factor is 0.2428, replacing 0.35.
 These pins come from the supplied revised
 45V/45Q workbooks. Model-dependent MSP/GWP retain the project 8% tolerance;
 workbook reproduction is checked separately by the generator at full precision.
+The workbooks' 45V CI keeps the biogenic carbon storage credit, so these pins use
+include_storage_credit_in_45v_ci=True (the model default adds it back).
 """
 import unittest
 
@@ -20,7 +22,8 @@ def cases():
                 '45Q': dict(duration=12, pwa=True, base_rate=17.,
                             threshold=12500., other_eligibility=True)}
     return [calculate_att_ccs_case(dict(case=name, msp=msp, gwp=gwp,
-                gcc=gcc, reo=reo, ci_adjustment=0.), common, policies)
+                gcc=gcc, reo=reo, ci_adjustment=0.), common, policies,
+                include_storage_credit_in_45v_ci=True)
             for name, msp, gwp, gcc, reo in (
                 ('REO ON', 1.450060, 8.018795, .150270131707337, .1331),
                 ('REO OFF', 1.484045, 7.722188, .150270131707337, 0.))]

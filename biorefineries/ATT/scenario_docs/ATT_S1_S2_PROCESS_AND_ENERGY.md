@@ -41,7 +41,7 @@ differs only in its accounting layers: WHR heat supply, floating CAPEX/labor fac
 | Quantity | Value | Basis |
 |---|---|---|
 | Moisture | 76.3 wt % | [LIT] NLR preprint, pressed solids, 23.7 % solids |
-| **Dry feed** | **5,029.17 kg/h** (120.70 t/d) | [ASSUMPTION] SaBRe S5 waste-lime scale, fixed |
+| **Dry feed** | S1/S3/S4: `att.yaml att_s1.dry_feed_kgph` (common feed set by the S4 cement-dust lime supply); S2: 5,029.17 kg/h | [ASSUMPTION] user decisions; the scale sensitivity covers other feeds |
 | Wet presscake | dry feed / (1 − moisture) | [DERIVED] |
 | Ash | 25 wt % of total dry presscake, including insoluble Ash, NaCl, KCl and REO | Revised experimental brief for total ash. The existing split uses illustrative salt fractions and lumped insoluble minerals |
 | **Dry ash-free (daf) feed** | Organic mass of conditioned presscake before recycle mixing | [DERIVED] from the active dry composition. NLR organic component ratios are retained |
@@ -125,7 +125,7 @@ presscake (25 wt % dry ash). Ni impregnation, catalyst and lab steam co-feed are
 | CaCO3 cakes and ATT residue | Both dried CaCO3 cakes are sold at 100 USD/t of CaCO3; the leached char cake (30 wt % moisture) has a net price of 0 (assumed to be taken as a sorbent) | [ASSUMPTION] |
 | Ash split | Insoluble share 0.3838, NaCl 0.2377, KCl 0.3785 of the ash; the soluble salts dissolve with the Na2CO3 | [ASSUMPTION] illustrative major-element basis, not the collaborators' sample |
 | Salt crystallizer (XL1) | Removes 99 % of the NaCl and KCl from the EC1 concentrate (vessel 2 h + solids centrifuge); the cake keeps 10 wt % liquor; disposed at 0.04 USD/kg | [ASSUMPTION] preliminary, no solubility data |
-| REE recovery (LC1, LC2, RO1, RO1C) | Per gram of dry ATT insoluble ash, 5 mL of 1 M HCl and 3 mL of 1 M oxalic acid. REE On recovers 60% of incoming dry-presscake TREE at 737 mg/kg dry. Contained REO = recovered TREE × 1.169. The precipitate is calcined at 900 °C and its exhaust feeds the separate lime contactor. | Revised experimental brief. Grade and gas yields are calculated and compared with provisional targets |
+| REE recovery (LC1, LC2, RO1, RO1C) | Per gram of dry ATT insoluble ash, 5 mL of 1 M HCl and 3 mL of 1 M oxalic acid. REE On recovers a calibrated 39.4% (modeling assumption, not measured; set so that the UCLA 0.15 g/g calcine at 1.51 wt% REO holds the recovered REO) of incoming dry-presscake TREE at 737 mg/kg dry. Contained REO = recovered TREE × 1.169. The precipitate is calcined at 900 °C and its exhaust feeds the separate lime contactor. | Revised experimental brief. Grade and gas yields are calculated and compared with provisional targets |
 
 ## 4. Material balance (S1 = S2)
 

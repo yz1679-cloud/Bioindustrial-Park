@@ -22,10 +22,8 @@ class NaohSolutionScenarioAccountingTests(unittest.TestCase):
             s=inventory._streams(system);u=inventory._units(system)
             self.assertAlmostEqual(sum(x.F_mass for x in system.feeds),
                                    sum(x.F_mass for x in system.products), delta=1e-5)
-            cao = u['LC1'].calcium_dissolved_kmolph if 'LC1' in u else 0.0
-            for element in ('C','H','O','Na','Ca','Cl','K'):
-                ash_equivalent = cao if element in ('Ca','O') else 0.0
-                self.assertAlmostEqual(sum(x.get_atomic_flow(element) for x in system.feeds) + ash_equivalent,
+            for element in ('C','H','O','Na','Ca','Cl','K','Nd'):
+                self.assertAlmostEqual(sum(x.get_atomic_flow(element) for x in system.feeds),
                                        sum(x.get_atomic_flow(element) for x in system.products), delta=1e-7)
             for ID in ('fresh_naoh_solid','leachate_naoh'):
                 if ID not in s:continue

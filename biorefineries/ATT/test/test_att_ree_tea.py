@@ -14,9 +14,12 @@ class REETeaVerificationTests(unittest.TestCase):
         # (REE off, REE on), USD/kg H2 for 25% ash and dry-presscake TREE recovery.
         # S1 and S3 REO-on pins reflect filtration before precipitation,
         # the smaller kiln and contactor, and the revised neutralizer demand.
-        expected = {'S1': (1.77217162, 2.44518749),
-                    'S2': (1.96352853, 2.68261063),
-                    'S3': (1.44813014, 2.12114600)}
+        # Common S1/S3/S4 dry feed 3136.80 kg/h (S2 here is built on the S1 process).
+        # 2026-12-18: untracked ATT residue disposed of as solid waste (40 USD/t), REE recovery calibrated to UCLA (60 % -> 39.4 %), common feed re-derived (3136.7957 kg/h dry).
+        # 2026-12-18 (later): CaCO3 of every carbonate cake sold (RO1C residue added), disposal fee on dry non-CaCO3 solids only.
+        expected = {'S1': (2.07569426, 2.70722488),
+                    'S2': (2.25545260, 2.92338904),
+                    'S3': (1.63615195, 2.26785167)}
         self.assertEqual(len(self.data['cases']), 6)
         for row in self.data['cases']:
             msp = expected[row['scenario']][int(row['ree_enabled'])]
@@ -53,11 +56,10 @@ class REETeaVerificationTests(unittest.TestCase):
             self.assertAlmostEqual(row['delta_gross_opex_usd_per_year']+row['delta_screening_capital_usd_per_year']
                 -row['delta_coproduct_revenue_usd_per_year'],row['delta_net_treatment_cost_usd_per_year'], places=5)
             if row['scenario']=='S1':
-                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.72885876,delta=1.73e-5)
-                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],2675899.14,delta=5000.)
-                # REO mass and price are unchanged. Brine disposal removes
-                # the liquor return without a new sale or storage credit.
-                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],720647.35,delta=2.)
+                self.assertAlmostEqual(row['delta_FCI_usd']/1e6,1.28520363,delta=1.29e-5)
+                self.assertAlmostEqual(row['delta_gross_opex_usd_per_year'],1559129.92,delta=3000.)
+                # REO at the calibrated 39.4 % recovery plus the CaCO3 sold from the RO1C residue (2026-12-18).
+                self.assertAlmostEqual(row['delta_coproduct_revenue_usd_per_year'],441199.11,delta=2.)
 
 
 if __name__=='__main__': unittest.main()

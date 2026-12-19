@@ -43,7 +43,7 @@ class HeatRecoveryPhysicsTests(unittest.TestCase):
         recovered_kW = sum(stage.unit.outs[stage.index].H - stage.unit.ins[stage.index].H
                            for stage in dryer.life_cycle if stage.unit in hxn.new_HXs) / 3600.
         # D0-first check of the saved adiabatic streams at the existing 10 K approach.
-        self.assertAlmostEqual(recovered_kW, 4064.82, delta=5.)
+        self.assertAlmostEqual(recovered_kW, 2536.39, delta=3.)
 
     def test_residual_utility_preserves_original_loss_efficiency(self):
         for system in self.systems:

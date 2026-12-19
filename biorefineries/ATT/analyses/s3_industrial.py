@@ -12,7 +12,7 @@ from biorefineries.ATT.analyses import industrial_whr as whr
 def run(enable_ree_recovery=True, reference_hours=7920., host_hours=7920., utilization=1.,
         approach_C=20., effectiveness=.9, installed_cost_usd_per_kW=500.,
         auxiliary_kW_per_kW=.01, heat_price_usd_per_MWh=0., heat_burden_kg_per_MWh=0., system=None,
-        return_tea=False):
+        return_tea=False, caco3_price=None):
     """Simulate S1 and add an illustrative industrial heat accounting case.
 
     Host hours imply constant annual nominal production scaled by utilization;
@@ -22,6 +22,7 @@ def run(enable_ree_recovery=True, reference_hours=7920., host_hours=7920., utili
     sensitivities; when supplied, its REE setting takes precedence.
     ``return_tea`` exposes the evaluated TEA object for detailed accounting;
     the default return remains JSON-compatible.
+    ``caco3_price`` [USD/t] replaces the tea.yaml CaCO3 price in the S3 TEA (price sensitivity only).
     """
     import biosteam as bst
     from biorefineries.ATT.analyses import scenarios, marine_whr, lca, tea, inventory
@@ -73,7 +74,8 @@ def run(enable_ree_recovery=True, reference_hours=7920., host_hours=7920., utili
            ('Industrial WHR: auxiliary electricity', pump * bst.PowerUtility.price * hours),
            ('Industrial WHR: heat purchase', used * heat_price_usd_per_MWh / 1000 * hours)]
     capital = [('Industrial WHR installed screening allowance', installed, 'user-configurable USD/kW placeholder')]
-    result = tea.evaluate_att_tea(system, extra_capital=capital, extra_voc=voc, operating_hours=hours)
+    result = tea.evaluate_att_tea(system, extra_capital=capital, extra_voc=voc, operating_hours=hours,
+                                  caco3_sales=scenarios.tea_config(caco3_price=caco3_price)['caco3_sales'])
     t = result['tea']
     f = lca._factors(None)
     ng = f['natural_gas_combustion'] + f['natural_gas_upstream']

@@ -150,8 +150,8 @@ lca:
   waste_management:
     wastewater_streams: [excess_condensate, u3_dryer_removed_water, liquor_purge, f2_wash_liquor, spent_leachate,
                          cement_brine_C1, cement_brine_SCRUB, cement_brine_RO1C]
-    landfill_streams: [att_char, caco3_cake, scrubber_cake, salt_cake, roaster_capture_residue]
-    landfill_streams_without_storage_credit: [roaster_capture_residue]
+    landfill_streams: [att_char, caco3_cake, scrubber_cake, salt_cake, roaster_capture_residue, att_residue_untracked]
+    landfill_streams_without_storage_credit: [roaster_capture_residue, att_residue_untracked]
 
   coproduct:
     # TODO (user, 2026-11-04): kept on purpose for a possible CaCO3 substitution credit (avoided CaCO3 production for the
@@ -170,6 +170,8 @@ lca:
   # in the note, never in the net.
   carbon_storage:
     credit_stored_carbon: true
+    # The same switch sets the fate of the fossil carbonate formed in RO1C, which leaves with the same solids fate: when
+    # storage is assumed it is not released (zero, no credit, as fossil carbon); otherwise it counts as released.
     # The credited carbonate carbon is biogenic (U2 converts Sargassum carbon to CO2/Na2CO3; C1 and the scrubber fix it as
     # CaCO3; lime and NaOH carry no carbon). User decision 2026-11-01: the Sargassum carbon of landfill_streams is credited,
     # whether the TEA sells the CaCO3 or not (the CaCO3 of the cakes and the residue below). The CaCO3 of the waste lime is not
@@ -218,7 +220,8 @@ lca:
       limitation: "Potential avoided conventional mixed REO production only: hypothetical 100% substitution of contained REO, not demonstrated commercial displacement. Published factor applied directly on contained-REO basis as a screening proxy, without a 92% purity correction. ATT low-grade mineral/salt product does not establish commercial mixed REO specifications. Further separation/upgrading, yields and environmental burdens unresolved and excluded. Existing oxide-equivalent feed/recovery assumptions and TEA are unchanged."
     avoided_gcc_production_emissions:
       enabled: true
-      product_streams: [caco3_cake, scrubber_cake]
+      # The CaCO3 sold by the TEA (tea.yaml caco3_sales streams), in S1, S3 and S4 alike (user decision 2026-12-18).
+      product_streams: [caco3_cake, scrubber_cake, roaster_capture_residue]
       # Previous ATT value: 0.0125 = 12.5 / 1000 (Lafarge GCC EPD proxy).
       emission_factor: 0.00939924741915591
       unit: kg CO2e/kg pure CaCO3
@@ -227,7 +230,7 @@ lca:
       source: "greet_reference; Chemicals!AH253:AH255 (CH4, N2O, CO2), GREET limestone production as proxy for avoided ground calcium carbonate production."
       url: https://www.energy.gov/cmei/greet
       conversion: "(8215.818345397412 + 29.8 * 9.88639805597154 + 273 * 0.06014951896432854) / 907184.74"
-      limitation: "Equivalent substitution of conventional GCC is assumed; product-quality equivalence is not established. Both final cakes' contained CaCO3 is used, including carried-in waste-lime carbonate; water and other impurities receive no displacement. Existing storage excludes waste-lime carbonate and is unchanged."
+      limitation: "Equivalent substitution of conventional GCC is assumed; product-quality equivalence is not established. The contained CaCO3 of every sold cake (C1, SCRUB, RO1C) is used in S1, S3 and S4, including carried-in lime or dust carbonate; water and other solids receive no displacement. The factor covers avoided limestone production only (no geogenic CO2), so it does not overlap the storage credit, which counts only newly mineralized Sargassum carbon and excludes the lime carbonate and the fossil RO1C carbonate."
     avoided_sargassum_decomposition_emissions:
       enabled: false  # potential additional scenario; never part of main CI
       model: Boyle anaerobic decomposition plus aerobic carbon mineralization
@@ -278,7 +281,7 @@ lca:
     fresh_hcl: "GREET-derived 31 wt% solution factor, emission_factors.HCl_31; applied on contained HCl / 0.31."
     fresh_oxalic_acid: "Provisional industrial LCA proxy, emission_factors.oxalic_acid; product hydrate basis unverified; former baseline 0 via factor override."
     h2_product: "Functional unit (1 kg H2); the product gas also holds CH4, CO and CO2, which are not credited."
-    caco3_cake: "No substitution credit (coproduct.CaCO3_treatment: none); stored-carbon credit and landfill factor 0 (carbon_storage, inert_landfill)."
+    caco3_cake: "No substitution credit (coproduct.CaCO3_treatment: none). The CaCO3 is sold and the dry non-CaCO3 solids are landfilled (tea.yaml caco3_sales, idealized split); emission_factors.inert_landfill (0) applies to the disposed mass only. Stored-carbon credit for the newly mineralized Sargassum carbon only. S1, S3 and S4 alike."
     scrubber_cake: "As caco3_cake."
     ree_product: "No baseline stream factor; contained REO receives a separate potential avoided-production credit in the reporting LCA ledger (avoided_emissions.avoided_reo_production_emissions), never total product mass or a second system impact. TEA sales unchanged."
     att_char: "emission_factors.inert_landfill (0, user decision 2026-10-17: landfill burden not counted) and the stored-carbon credit."
@@ -294,9 +297,9 @@ lca:
     roaster_exhaust: "Internal gas to the dedicated RO1 contactor; count fossil CO2 at the vent and through the carbonate fate assumption."
     roaster_capture_lime: "Active Ca(OH)2 follows the scenario lime factor; zero for waste lime."
     roaster_capture_vent: "Residual fossil CO2 from the roaster is counted at the vent."
-    roaster_capture_residue: "Off-site disposal. Count all newly carbonated fossil CO2 conservatively as eventual release until permanence is established. Exclude incoming lime carbonate."
+    roaster_capture_residue: "Same final fate as the C1/SCRUB cakes in every scenario (CaCO3 sold, dry non-CaCO3 solids landfilled; tea.yaml caco3_sales), so carbon_storage.credit_stored_carbon sets its permanence too. Stored: the newly carbonated fossil CO2 is not released and earns no credit (only biogenic carbon earns a storage credit). Not stored: it counts as released. Exclude incoming lime carbonate."
     leach_co2: "Biogenic CO2 of the REE leach: not counted (as all biogenic CO2)."
-    att_residue_untracked: "OPEN GAP: no factor, counted as 0 (user decision 2026-11-04, kept as a documented gap). The lumped residual carbon of U2 has no sink in the model; if burned or degraded it would emit biogenic CO2 or CH4 (data-gap table)."
+    att_residue_untracked: "Solid-waste disposal (user decision 2026-12-18): emission_factors.inert_landfill like the other landfilled solids, with no stored-carbon credit (its composition and permanence are not characterized). CH4 from degradation is not quantified (data-gap table)."
 
   utility_factors:
     # Previous derived CFs: direct firing 0.07311111111111111 kg CO2e/MJ heat;

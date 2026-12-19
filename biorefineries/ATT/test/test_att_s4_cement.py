@@ -2,11 +2,11 @@
 
 import pytest
 
-from biorefineries.ATT.analyses import industrial_whr, inventory, lca
+from biorefineries.ATT.analyses import avoided_emissions, industrial_whr, inventory, lca
 from biorefineries.ATT.analyses.ree_tea_cases import _root
 from biorefineries.ATT.analyses.s4_cement import _coproduct_rows, evaluate_cement
 from biorefineries.ATT.system import create_att_cement_system
-from biorefineries.ATT.units._cement import CementLimePreparation
+from biorefineries.ATT.units._cement import CementLimePreparation, active_lime_supply_kgph
 
 
 @pytest.fixture(scope="module", params=(True, False), ids=("REO-on", "REO-off"))
@@ -20,12 +20,19 @@ def test_lime_supply_and_balances(cement):
     slakers = [u for u in system.units if isinstance(u, CementLimePreparation)]
     effective = sum(u.outs[0].imass["CaOH2"] for u in slakers)
     loss = sum(u.outs[1].imass["CaOH2"] for u in slakers)
+    supply = active_lime_supply_kgph()
+    used = effective + loss
     assert loss > 0.0
-    assert effective + loss == pytest.approx(3876.7676767677, abs=1e-5)
+    if any(u.ID == "LC1" for u in system.units):
+        # REO On sets the common dry feed: it uses the whole active lime supply.
+        assert used == pytest.approx(3876.7676767677, abs=1e-5)
+    else:
+        # REO Off runs at the common dry feed: the supply is a cap.
+        assert used <= supply + 1e-5
     for index, annual_t in enumerate((22293, 8411)):
         oxide = sum(u.ins[index].imol["CementCaO"] for u in slakers)
         active_t = oxide * slakers[0].chemicals.CaOH2.MW * system.operating_hours / 1e3
-        assert active_t == pytest.approx(annual_t, rel=1e-8)
+        assert active_t == pytest.approx(annual_t * used / supply, rel=1e-8)
     for u in slakers:
         cbpd_water = u.cbpd_water.F_mass
         assert cbpd_water == pytest.approx(3.5 * u.ins[1].F_mass, abs=1e-7)
@@ -46,7 +53,7 @@ def test_lime_supply_and_balances(cement):
 
 
 def test_cake_wash_and_coproduct_fate(cement):
-    system, (_, _, _) = cement
+    system, (result, _, _) = cement
     streams = inventory._streams(system)
     wash = inventory._units(system)["W2"]
     cake, liquor = wash.outs
@@ -65,9 +72,10 @@ def test_cake_wash_and_coproduct_fate(cement):
             assert entering == pytest.approx(sum(s.imass[ID] for s in separator.outs), abs=1e-7)
     assert cake.imass["Water"] == pytest.approx(wash.ins[0].imass["Water"], abs=1e-7)
     assert cake in system.products
-    assert cake.price == 0.0
     gwp = system.get_net_impact(lca.KEY) / (streams["h2_product"].imass["H2"] * system.operating_hours)
-    rows = list(_coproduct_rows(system, "ree_product" in streams, gwp))
+    rows = list(_coproduct_rows(system, "ree_product" in streams, gwp, result["caco3_sales"]))
+    hours = system.operating_hours
+    gcc_factor = avoided_emissions.assumptions()["avoided_gcc_production_emissions"]["emission_factor"]
     products = [r for r in rows if r["contained_CaCO3_kg_per_h"] > 0.0]
     for r in products:
         assert r["contained_CaCO3_kg_per_h"] == pytest.approx(
@@ -75,7 +83,14 @@ def test_cake_wash_and_coproduct_fate(cement):
         assert r["storage_credit_kgCO2e_per_h"] == pytest.approx(
             -r["new_biogenic_CaCO3_kg_per_h"] * streams["lime"].chemicals.CO2.MW / streams["lime"].chemicals.CaCO3.MW,
             abs=1e-4)
-        assert r["annual_disposal_USD"] == r["annual_revenue_USD"] == r["displacement_credit_kgCO2e_per_h"] == 0.0
+        # Component split (tea.yaml caco3_sales): every kg of cake is sold CaCO3, disposed dry solids or water,
+        # and the net cake price carries the revenue and the disposal fee once.
+        wet = r["wet_kg_per_h"]
+        assert r["sold_CaCO3_kg_per_h"] + r["disposed_kg_per_h"] + (wet - r["dry_kg_per_h"]) == pytest.approx(wet, rel=1e-12)
+        assert r["net_price_USD_per_wet_t"] / 1e3 * wet * hours == pytest.approx(
+            r["annual_revenue_USD"] - r["annual_disposal_USD"], rel=1e-12)
+        # GCC displacement on the sold CaCO3 at the S1/S3 factor, separate from the storage credit above.
+        assert r["displacement_credit_kgCO2e_per_h"] == pytest.approx(-r["sold_CaCO3_kg_per_h"] * gcc_factor, rel=1e-12)
     assert streams["salt_cake"].price < 0.0
 
 

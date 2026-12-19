@@ -12,7 +12,7 @@ The ATT scenarios. One baseline, ATT Scenario 1 (key ``"att_s1"``), defined in d
     att_s1  presscake feed (dryer D0 to 50 wt % moisture), gross NaOH 1 kg/kg DRY Sargassum,
             measured Ni-CatATT 1:1 gas yields (H2 54.15, CH4 0.60, CO 0, CO2 0.77 mmol/g daf), C1 conversion 0.88,
             waste-lime CO2 scrubber, no PSA, waste Ca(OH)2 (free, burden-free; CaCO3 cake disposed),
-            capacity fixed at the SaBRe Scenario 5 waste-lime scale (5029.17 kg dry/h).
+            capacity = the common S1/S3/S4 dry feed (att.yaml att_s1.dry_feed_kgph, the S4 REO On feed).
 
 It was derived from SaBRe Scenario 5 (biorefineries/sabre). Unlike SaBRe, the NaOH dose and the gas yields are not
 patched at run time (SaBRe's ``dose()`` context manager, which rewrote the CO2 yield to 22.68 mmol/g daf, is gone):

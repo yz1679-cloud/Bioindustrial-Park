@@ -34,7 +34,7 @@ import biosteam as bst
 
 from biorefineries.ATT.analyses import inventory as inv
 from biorefineries.ATT.analyses import scenarios as scen
-from biorefineries.ATT.analyses.lca import _h2so4_kgph, _leachate_naoh_kgph, _LEACHATE_NEUTRALIZATION
+from biorefineries.ATT.analyses.lca import _h2so4_kgph, _leachate_naoh_kgph, _LEACHATE_NEUTRALIZATION, caco3_cake_split
 from biorefineries.ATT.utils import OPERATING_DAYS_PER_YEAR, load_assumptions
 
 __all__ = (
@@ -102,13 +102,13 @@ def _prices(overrides=None):
     return p
 
 
-def caco3_sales_accounting(sys, price_usd_per_metric_ton, saleable_fraction=1.0, streams=("caco3_cake",),
-                           disposal_of_sold_caco3=False, dispose_non_caco3_mass=True, **_):
+def caco3_sales_accounting(sys, price_usd_per_metric_ton, streams=("caco3_cake",), **split):
     """
-    CaCO3 byproduct sales per cake stream (tea.yaml caco3_sales) [per hour]: the saleable fraction of the
-    CaCO3 COMPONENT is sold at the price; the cake mass that is not sold CaCO3 (moisture, excess Ca(OH)2,
-    entrained NaOH/Na2CO3, unsold CaCO3) is disposed at tea.yaml disposal_solid (dispose_non_caco3_mass). Returns
-    {ID: dict(...)} for the streams that are system products, with the net stream price [USD/kg wet cake].
+    CaCO3 byproduct sales per cake stream (tea.yaml caco3_sales) [per hour], an idealized component-based recovery:
+    the saleable fraction of the CaCO3 COMPONENT is sold at the price; the other solids (excess Ca(OH)2, entrained
+    NaOH/Na2CO3, inerts, unsold CaCO3) are disposed at tea.yaml disposal_solid; moisture carries no fee unless
+    dispose_moisture (lca.caco3_cake_split). No separation unit or cost is modeled. Returns {ID: dict(...)} for the
+    streams that are system products, with the net stream price [USD/kg wet cake], so revenue and fee enter the DCF once.
     """
     s = inv._streams(sys)
     products = {p.ID for p in sys.products}
@@ -118,18 +118,12 @@ def caco3_sales_accounting(sys, price_usd_per_metric_ton, saleable_fraction=1.0,
         if ID not in s or ID not in products or not float(s[ID].F_mass):
             continue
         cake = s[ID]
-        caco3 = float(cake.imass["CaCO3"])
-        fraction = float(saleable_fraction)
-        if not 0.0 <= fraction <= 1.0:
-            raise ValueError("CaCO3 saleable fraction must be between zero and one")
-        sold = fraction * caco3
-        disposed = ((float(cake.F_mass) - caco3 if dispose_non_caco3_mass else 0.0)   # moisture and impurities
-                    + (caco3 - sold)                                                   # unsold CaCO3
-                    + (sold if disposal_of_sold_caco3 else 0.0))
+        sold, disposed = caco3_cake_split(cake, **split)
         revenue = sold * price_usd_per_metric_ton / 1e3                    # USD/h
         disposal_usd = -disposal * disposed                                # USD/h, cost
         out[ID] = dict(wet_kgph=float(cake.F_mass), dry_kgph=float(cake.F_mass) - float(cake.imass["Water"]),
-                       caco3_kgph=caco3, sold_caco3_kgph=sold, disposed_kgph=disposed, revenue_usd_ph=revenue,
+                       water_kgph=float(cake.imass["Water"]), caco3_kgph=float(cake.imass["CaCO3"]),
+                       sold_caco3_kgph=sold, disposed_kgph=disposed, revenue_usd_ph=revenue,
                        disposal_usd_ph=disposal_usd, price_usd_per_kg=(revenue - disposal_usd) / float(cake.F_mass))
     return out
 
@@ -158,6 +152,9 @@ def _apply_prices(sys, p, offgas_usd_per_t=0.0, feedstock_usd_per_wet_t=None):
     for ID in _T["prices"]["wastewater_streams"]:
         if ID in s:
             s[ID].price = float(_PRICE["disposal_wastewater"]["value"])
+    for ID in _T["prices"]["high_salinity_brine_streams"]:      # replaces, not adds to, the generic fee
+        if ID in s:
+            s[ID].price = float(_PRICE["disposal_high_salinity_brine"]["value"])
     for ID in _T["prices"]["solid_waste_streams"]:
         if ID in s:
             s[ID].price = float(_PRICE["disposal_solid"]["value"])
@@ -266,6 +263,17 @@ def evaluate_att_tea(sys, price_overrides=_S1_BASELINE, psa_factor=1.0, ng_facto
     # The functional unit is 1 kg H2. Without a PSA the product gas also holds CH4 and CO (no credit), so the
     # price solved per kg of gas is restated per kg of H2 it contains (identical with a PSA: pure H2).
     gas_msp = tea.solve_price(product)
+    # BioSTEAM can stop at $100 NPV. Refine the reported price against the
+    # same DCF so small plants also reconcile to the dollar-level ledger.
+    product.price = gas_msp
+    if abs(tea.NPV) > 0.01:
+        from scipy.optimize import newton
+
+        def npv_at_price(price):
+            product.price = price
+            return tea.NPV
+
+        gas_msp = newton(npv_at_price, gas_msp, tol=1e-12)
     msp = gas_msp * float(product.F_mass) / float(product.imass["H2"])
     product.price = gas_msp
     return dict(tea=tea, msp=msp, capital_items=capital, voc_items=voc, prices=p,

@@ -44,27 +44,34 @@ ALL_WHR = ("jacket", "scavenge", "exhaust")
 
 # ---- S1 (analyses/breakdown.build_att_breakdown("att_s1")) ----------------------------------------------------
 S1_METRICS = {
+    # Common S1/S3/S4 dry feed 3136.80 kg/h (att.yaml att_s1.dry_feed_kgph, the S4 REO On feed; was 5029.17).
+    # 2026-12-18: untracked ATT residue disposed of as solid waste (40 USD/t), REE recovery calibrated to UCLA (60 % -> 39.4 %), common feed re-derived (3136.7957 kg/h dry).
     # Filtering before LC2 reduces precipitated calcium, kiln duty and lime
     # demand, and sends excess oxalate to off-site neutralization and oxidation.
-    "MSP_USD_per_kg_H2": 2.44518749,
-    "GWP_kgCO2e_per_kg_H2": 18.89315749,
-    "FCI_MUSD": 15.37435478,
-    "AOC_MUSD_per_yr": 5.98120614,
-    "H2_t_per_yr": 3260.96320,
-    "fresh_NaOH_t_per_yr": 3883.85377,
-    "Ca_OH_2_used_t_per_yr": 49100.51399,
+    # 2026-12-18 (later): CaCO3 of every carbonate cake sold (RO1C residue added), disposal fee on dry non-CaCO3 solids only.
+    "MSP_USD_per_kg_H2": 2.70722488,
+    # RO1C fossil carbonate shares the storage assumption of the biogenic carbonate (2026-12-18): -0.3045 GWP.
+    "GWP_kgCO2e_per_kg_H2": 18.60078463,
+    "FCI_MUSD": 10.75150646,
+    "AOC_MUSD_per_yr": 4.11294757,
+    "H2_t_per_yr": 2033.92912,
+    "fresh_NaOH_t_per_yr": 2422.43865,
+    "Ca_OH_2_used_t_per_yr": 30624.44935,
     "U2_heat_duty_MJ_per_kg_dry": 9.67800187,
-    "dry_feed_t_per_day": 120.7001,
+    "dry_feed_t_per_day": 75.28310,
 }
 S1_STORED_CARBON_CREDIT = -8.46782517        # kg CO2e per kg H2, in the net GWP
-S1_GWP_WITHOUT_CREDIT = 27.36098267
+S1_GWP_WITHOUT_CREDIT = 27.06860980
 
 # ---- S2 (analyses/marine_tea.evaluate_case; the S1 process with the S2 TEA and heat-recovery accounting) -------
 S2_WHR_UTILIZED_KW = 1819.05804704
 # (engine sources, MSP, GWP, FCI [USD]); 7920 h underway
+# GWP re-pinned 2026-12-18 for the RO1C fossil carbonate storage correction (S2 runs the S1 process, REE On).
+# MSP and FCI re-pinned 2026-12-18 for the S1 process changes: residue disposal, calibrated REE recovery, feed,
+# and the CaCO3 accounting of the cakes (RO1C residue sold, dry-basis disposal fee).
 S2_CASES = {
-    "no WHR": (2.73774292, 18.68585982, 19874127.61),
-    "all WHR": (2.68261063, 17.40450993, 20763902.04),
+    "no WHR": (2.87953693, 18.58874359, 19217205.92),
+    "all WHR": (2.82440464, 17.30739370, 20106980.35),
 }
 
 

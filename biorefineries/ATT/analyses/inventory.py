@@ -454,7 +454,7 @@ def get_att_tea_inputs(scale=None):
 # Final verification tables
 # ---------------------------------------------------------------------------
 
-_ELEMENTS = ("C", "H", "O", "N", "S", "Na", "Ca")
+_ELEMENTS = ("C", "H", "O", "N", "S", "Na", "Ca", "K", "Cl", "Nd", "Si")
 
 
 def _component_basis(U2):
@@ -506,12 +506,6 @@ def get_att_unit_balances(sys):
         for e in _ELEMENTS:
             a_in = sum(float(s.get_atomic_flow(e)) for s in _process_ins(unit))
             a_out = sum(float(s.get_atomic_flow(e)) for s in unit.outs)
-            if unit.ID == "LC1" and e in ("Ca", "O"):
-                a_in += unit.calcium_dissolved_kmolph
-                if e == "O":
-                    a_in += 3.0 * (unit.ins[0].imol["REO"] - sum(s.imol["REO"] for s in unit.outs))
-            elif unit.ID == "RO1" and e == "O":
-                a_out += 3.0 * unit.outs[0].imol["REO"]
             row[f"{e}_relative_error"] = (a_out - a_in) / a_in if a_in > 0.0 else a_out
         rows.append(row)
     return rows
@@ -627,7 +621,7 @@ def get_att_sodium_calcium_ledger(sys):
         ("Loss: Na2CO3 in liquor purge", float(s["liquor_purge"].imass["Na2CO3"])),
         ("Loss: Na2CO3 in ash/char cake", float(s["att_char"].imass["Na2CO3"])),
         ("Ca(OH)2 input", float(s["lime"].imass["CaOH2"])),
-        ("C1: CaCO3 formed (coproduct)", float(C1_out.imass["CaCO3"])),
+        ("C1: CaCO3 formed", float(C1_out.imass["CaCO3"] - s["lime"].imass["CaCO3"])),
         ("Unreacted Ca(OH)2 in CaCO3 cake", float(s["caco3_cake"].imass["CaOH2"])),
     ]
     rows = [dict(item=i, value=v if i.startswith("Effective") else v / dry,
@@ -691,7 +685,7 @@ def _documented_enthalpy_residual(unit):
                 "Infinite-dilution aqueous-ion reference for NaOH/Na2CO3 (native Hf replaced)")
     if unit.ID in ("LC1", "LC2", "RO1"):
         return (-unit.enthalpy_reference_correction_kJph,
-                "Reference corrections for aqueous HCl, CaO-equivalent ash and calcined CaCl2")
+                "Reference corrections for aqueous HCl and calcined CaCl2")
     if unit.ID == "EC1":
         return (unit._unmodelled_native_salt_phase_kJph,
                 "Native solid/liquid salt reference offset. Aqueous crystallization heat is "
@@ -878,15 +872,10 @@ def check_att_inventory(sys, flows=None, utilities=None):
     mass_in = sum(r["kg_per_h"] for r in totals if r["direction"] == "input")
     mass_out = sum(r["kg_per_h"] for r in totals if r["direction"] == "output")
     elements = {}
-    # LC1 materializes CaO-equivalent from Ash, which has no atomic
-    # formula at the upstream presscake boundary.
-    ash_cao = sum(unit.calcium_dissolved_kmolph for unit in sys.units if unit.ID == "LC1")
-    for e in ("C", "H", "O", "N", "Na", "Ca"):
+    for e in _ELEMENTS:
         a_in = sum(float(s.get_atomic_flow(e)) for s in sys.feeds)
         a_out = sum(float(s.get_atomic_flow(e)) for s in _boundary_products(sys))
-        if e in ("Ca", "O"):
-            a_in += ash_cao
-        elements[e] = (a_out - a_in) / max(a_in, 1e-30)
+        elements[e] = (a_out - a_in) / a_in if a_in else a_out
     hus = [hu for unit in sys.units for hu in unit.heat_utilities if hu.duty > 0.0]
     loss_ok = all(hu.duty >= hu.unit_duty - 1e-9 for hu in hus)
     utilities = utilities or get_att_purchased_utilities(sys)

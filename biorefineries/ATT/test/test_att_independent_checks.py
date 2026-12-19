@@ -90,13 +90,14 @@ class TestH2FromTheExperimentalYield(unittest.TestCase):
         daf_kgph = scen.ATT_S1["dry_feed_kgph"] * DAF_FRACTION
         expected = daf_kgph * 1e3 * YIELD["H2"] * 1e-3 / 1e3 * H2_MW                  # kg/h
         self.assertAlmostEqual(float(self.h2.imass["H2"]) / expected, 1.0, delta=1e-9)
-        self.assertAlmostEqual(float(self.h2.imass["H2"]), 411.7378, delta=0.005)
+        # 2026-12-18: common feed re-derived after the REE recovery calibration (3136.7957 kg/h dry).
+        self.assertAlmostEqual(float(self.h2.imass["H2"]), 256.8092, delta=0.003)
 
     def test_presscake_and_reactor_gases_close_on_independent_feed_bases(self):
         streams = inv._streams(self.sys)
         feed, gas = streams["att_sargassum_feed"], streams["att_gas"]
         dry = float(feed.F_mass - feed.imass["Water"])
-        ash = sum(float(feed.imass[ID]) for ID in ("Ash", "NaCl", "KCl", "REO"))
+        ash = sum(float(feed.imass[ID]) for ID in ("Ash", "CaO", "NaCl", "KCl", "REO"))
         organic = sum(float(feed.imass[ID]) for ID in
                       ("Glucan", "Alginate", "Protein", "Fucoidan", "Mannitol", "OtherSolids"))
         self.assertAlmostEqual(dry, ash + organic, places=8)
@@ -112,11 +113,12 @@ class TestH2FromTheExperimentalYield(unittest.TestCase):
     def test_modeled_feed_elements_and_water_inventory(self):
         feed = inv._streams(self.sys)["att_sargassum_feed"]
         organic = avoided_emissions.organic_inventory(feed)
-        self.assertAlmostEqual(organic["element_mass_kg"]["C"], 1741.15954, delta=0.0174)
-        self.assertAlmostEqual(organic["element_mass_kg"]["S"], 3.11585, delta=4e-5)
-        self.assertAlmostEqual(feed.get_atomic_flow("Na") * 22.98977, 117.56264, delta=0.002)
-        self.assertAlmostEqual(feed.get_atomic_flow("K") * 39.0983, 249.57717, delta=0.003)
-        self.assertEqual(feed.get_atomic_flow("Ca"), 0.0)  # Native Ca/Mg are unresolved in Ash.
+        self.assertAlmostEqual(organic["element_mass_kg"]["C"], 1085.99664, delta=0.0109)
+        self.assertAlmostEqual(organic["element_mass_kg"]["S"], 1.94342, delta=2e-5)
+        self.assertAlmostEqual(feed.get_atomic_flow("Na") * 22.98977, 73.32621, delta=0.0012)
+        self.assertAlmostEqual(feed.get_atomic_flow("K") * 39.0983, 155.66636, delta=0.0019)
+        dry = feed.F_mass - feed.imass["Water"]
+        self.assertAlmostEqual(feed.get_atomic_flow("Ca") * 40.078 / dry, 0.0363, places=9)
         self.assertEqual(feed.get_atomic_flow("Mg"), 0.0)
         balance = next(r for r in inv.get_att_water_balance(self.sys) if r["group"] == "check")
         self.assertAlmostEqual(balance["kg_per_kg_dry"], 0.0, delta=1e-8)

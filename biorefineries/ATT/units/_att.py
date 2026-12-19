@@ -47,6 +47,7 @@ _CACL2_SOLID_HF = -795800.0
 
 _SARGASSUM_ASH_IDS = (
     "Ash",
+    "CaO",        # native calcium as oxide equivalent within the insoluble ash
     "NaCl",       # soluble ash salts (att.yaml feed_preparation.ash_split); with Ash they are the inorganic part of the dry feed
     "KCl",
     "REO",        # rare earth oxides of the seaweed (att.yaml downstream.ree_recovery)
@@ -471,7 +472,7 @@ class ATTResidueSplit(bst.Unit):
         o_res = 2.0 * float(res.imol[cho])
         char.imol[ch] = 0.0
         char.imol[cho] = 0.0
-        mineral_kgph = float(res.imass["Ash"] + res.imass["REO"] + res.imass["CharN"] + res.imass["CharS"])
+        mineral_kgph = sum(float(res.imass[i]) for i in ("Ash", "CaO", "REO", "CharN", "CharS"))
         organic_kgph = self.char_yield * float(self.dry_feed_kgph()) - mineral_kgph
         if organic_kgph < 0.0:
             raise ValueError(f"RS1: the char yield {self.char_yield} g/g is below the mineral and N, S char of the residue "
@@ -548,6 +549,10 @@ class ATTSaltCrystallizer(bst.Unit):
 def ree_thermo(thermo):
     """Add downstream REE chemicals while keeping the existing ATT species."""
     water, reo, co2 = (thermo.chemicals[i] for i in ("Water", "REO", "CO2"))
+    # Carry the same Nd2O3 proxy through leaching, precipitation and calcination.
+    oxide = bst.Chemical("REO", search_db=False, phase="s", formula="Nd2O3",
+                         MW=reo.MW, Hf=reo.Hf, HHV=0, LHV=0, default=True)
+    oxide.copy_models_from(reo, ["Cn", "V", "mu"])
     cao = bst.Chemical("CaO", phase="s")
     cao.copy_models_from(water, ["mu"])
     # Use the aqueous standard enthalpy of the dissociated CaCl2 pair.
@@ -572,7 +577,8 @@ def ree_thermo(thermo):
                                Hf=2.0 * -695000.0 + 6.0 * _HCL_AQUEOUS_HF + 1801212.0,
                                default=True)
     ree_chloride.copy_models_from(cacl2, ["Cn", "V"])
-    return thermo.extended((cao, cacl2, calcium_oxalate, ree_oxalate, ree_chloride))
+    existing = [oxide if c.ID == "REO" else c for c in thermo.chemicals]
+    return thermo.subset([*existing, cao, cacl2, calcium_oxalate, ree_oxalate, ree_chloride])
 
 
 class _ATTReeTank(bst.MixTank, isabstract=True):
@@ -631,11 +637,9 @@ class _ATTReeTank(bst.MixTank, isabstract=True):
         for name in self.auxiliary_unit_names:
             self.parallel[name] = 1
         duty = float(sum(s.Hnet for s in self.outs) - sum(s.Hnet for s in self.ins))
-        # Use the aqueous reference for HCl at both stages. Treat the
-        # dissolved fraction of the lumped Ash with the CaO reference.
+        # CaO already carries its formation enthalpy in the incoming cake.
         net_hcl = sum(s.imol["HCl"] for s in self.outs) - sum(s.imol["HCl"] for s in self.ins)
         correction = net_hcl * (_HCL_AQUEOUS_HF - self.chemicals.HCl.Hf)
-        correction -= getattr(self, "calcium_dissolved_kmolph", 0.0) * self.chemicals.CaO.Hf
         self.enthalpy_reference_correction_kJph = correction
         duty += correction
         T = self.ins[0].T
@@ -654,13 +658,12 @@ class ATTReeLeach(_ATTReeTank):
     _water_bypass = 2
     hcl_mass_fraction = 0.31
 
-    def _init(self, sargassum_feed, calcium_wt_frac, overall_recovery, oxalate_water_demand,
+    def _init(self, sargassum_feed, overall_recovery, oxalate_water_demand,
               hcl_mol_per_kg_char, leach_liquor_kg_per_kg_char, cake_moisture_wt_frac,
               leach_tau_h, REO_per_TREE, REE_molar_mass, scale_reagents_with_REE,
               hcl_mol_per_mol_REE, reagent_excess):
         super()._init(leach_tau_h, "leach_filter", cake_moisture_wt_frac)
         self.sargassum_feed = sargassum_feed
-        self.calcium_wt_frac = calcium_wt_frac
         self.overall_recovery = overall_recovery
         self._oxalate_water_demand = oxalate_water_demand
         self.hcl_mol_per_kg_char = hcl_mol_per_kg_char
@@ -719,19 +722,13 @@ class ATTReeLeach(_ATTReeTank):
         filtrate.imol["Water"] += 3.0 * ree
         acid = max(0.0, acid - 6.0 * ree)
 
-        # Bound the CaO-equivalent withdrawn from the lumped Ash by the
-        # raw-feed Ca assay, the actual ash mass, and the remaining acid.
-        # CaO + 2 HCl -> CaCl2 + H2O. Actual reactive Ca in the cake is unmeasured.
-        feed = self.sargassum_feed
-        dry_feed = feed.F_mass - feed.imass["Water"]
-        cao_mw = cake.chemicals.CaO.MW
-        calcium_capacity = min(self.calcium_wt_frac * dry_feed / 40.078,
-                               float(cake.imass["Ash"]) / cao_mw)
+        # CaO + 2 HCl -> CaCl2 + H2O. Undissolved oxide stays in the leach cake.
+        calcium_capacity = float(cake.imol["CaO"])
         calcium = min(calcium_capacity, acid / 2.0)
         self.calcium_capacity_kmolph = calcium_capacity
         self.calcium_dissolved_kmolph = calcium
         self.hcl_for_alkalinity_kmolph = 2.0 * carbonate + hydroxide
-        filtrate.imass["Ash"] -= calcium * cao_mw
+        filtrate.imol["CaO"] -= calcium
         filtrate.imol["CaCl2"] += calcium
         filtrate.imol["HCl"] += acid - 2.0 * calcium
         filtrate.imol["Water"] += calcium
@@ -1135,7 +1132,7 @@ class ATTReactor(bst.Unit, PressureVessel):
         extra_inorganic_solutes=(),
     ):
         self.sargassum_feed = sargassum_feed
-        self._inert_feed_IDs = ("Ash", "NaCl", "KCl", "REO", *extra_inorganic_solutes)
+        self._inert_feed_IDs = (*_SARGASSUM_ASH_IDS, *extra_inorganic_solutes)
         self.target_temperature_K = float(
             target_temperature_K
         )

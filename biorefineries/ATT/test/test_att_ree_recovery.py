@@ -7,6 +7,10 @@ from biorefineries.ATT.analyses import avoided_emissions, inventory as inv, lca,
 from biorefineries.ATT.analyses import scenarios as scen
 from biorefineries.ATT import system as att_system
 
+# 2026-12-18: the 60 % assumption was replaced by a recovery calibrated to the UCLA calcine yield and grade
+# (att.yaml overall_recovery; a modeling assumption, not a measured recovery).
+RECOVERY = 0.3943460239822739
+
 
 class TestREERecovery(unittest.TestCase):
 
@@ -18,16 +22,16 @@ class TestREERecovery(unittest.TestCase):
         cls.dry = inv._dry_feed_kgph(cls.sys)
 
 
-    def test_product_recovers_60_percent_of_dry_presscake_tree(self):
+    def test_product_recovers_calibrated_fraction_of_dry_presscake_tree(self):
         product, residue = self.s["ree_product"], self.s["att_char"]
         feed = self.s["att_sargassum_feed"]
         self.assertAlmostEqual(float(feed.imass["REO"]) / 1.169 / self.dry * 1e6, 737, places=8)
-        self.assertAlmostEqual(float(product.imass["REO"]) / float(feed.imass["REO"]), 0.60, places=10)
-        self.assertAlmostEqual(float(residue.imass["REO"]) / float(feed.imass["REO"]), 0.40, places=10)
-        self.assertAlmostEqual(float(product.imass["REO"]), 2.59974, delta=2.6e-5)
+        self.assertAlmostEqual(float(product.imass["REO"]) / float(feed.imass["REO"]), RECOVERY, places=10)
+        self.assertAlmostEqual(float(residue.imass["REO"]) / float(feed.imass["REO"]), 1. - RECOVERY, places=10)
+        self.assertAlmostEqual(float(product.imass["REO"]), 1.0657263, delta=1.1e-5)
         # Only calcium carried by the LC1 filtrate can precipitate in LC2.
-        self.assertAlmostEqual(float(product.imass["REO"] / product.F_mass), 0.03174065, delta=3.18e-7)
-        self.assertLess(0.6, self.u["LC2"]._stoich_ceiling)                              # the oxalate dose does not limit it
+        self.assertAlmostEqual(float(product.imass["REO"] / product.F_mass), 0.02098535, delta=2.1e-7)
+        self.assertLess(RECOVERY, self.u["LC2"]._stoich_ceiling)                              # the oxalate dose does not limit it
         cake_reo = float(self.u["LC1"].ins[0].imass["REO"])
         self.assertAlmostEqual(float(product.imass["REO"] + residue.imass["REO"]), cake_reo, places=9)    # the rest stays in the leached char
         self.assertEqual(float(self.s["spent_leachate"].imass["REO"]), 0.0)
@@ -60,28 +64,15 @@ class TestREERecovery(unittest.TestCase):
                 unit = self.u[ID]
                 self.assertAlmostEqual(unit.mass_balance_error(), 0.0, delta=1e-6)
                 errors = unit.atomic_balance_error()
-                if ID == "LC1":
-                    # Infer the CaO-equivalent from the measured Ash stream
-                    # difference. Ash and REO are mass-only upstream lumps.
-                    cao = (unit.ins[0].imass["Ash"] - sum(s.imass["Ash"] for s in unit.outs)) / unit.chemicals.CaO.MW
-                    errors["Ca"] = errors.get("Ca", 0.0) - cao
-                    errors["O"] = errors.get("O", 0.0) - cao
-                    reo = unit.ins[0].imol["REO"] - sum(s.imol["REO"] for s in unit.outs)
-                    errors["O"] -= 3.0 * reo
-                    errors["Nd"] -= 2.0 * reo
-                elif ID == "RO1":
-                    reo = unit.outs[0].imol["REO"]
-                    errors["Nd"] += 2.0 * reo
-                    errors["O"] += 3.0 * reo
                 for element, error in errors.items():
                     self.assertAlmostEqual(error, 0.0, delta=1e-7, msg=element)
 
         # The LC1 cake retains undissolved solids and a share of dissolved Ca.
         filtrate = self.u["LC2"].ins[0]
         residue = self.s["att_char"]
-        self.assertAlmostEqual(filtrate.get_atomic_flow("Ca") + residue.get_atomic_flow("Ca"),
+        self.assertAlmostEqual(filtrate.get_atomic_flow("Ca") + residue.imol["CaCl2"],
                                self.u["LC1"].calcium_dissolved_kmolph, places=9)
-        self.assertGreater(residue.get_atomic_flow("Ca"), 0.0)
+        self.assertGreater(residue.imol["CaCl2"], 0.0)
         self.assertAlmostEqual(filtrate.get_atomic_flow("Ca"), self.u["RO1"].outs[0].get_atomic_flow("Ca"), places=9)
         self.assertAlmostEqual(filtrate.imass["Ash"] + filtrate.imass["Char"] + filtrate.imass["REO"], 0.0, places=9)
 
@@ -107,8 +98,10 @@ class TestREERecovery(unittest.TestCase):
         fossil = {row['item']: row['GWP_kgCO2e_per_kg_H2'] for row in rows}
         h2 = self.s['h2_product'].imass['H2']
         self.assertAlmostEqual(fossil['Fossil oxalate CO2 (RO1)'] * h2, vent, places=9)
-        self.assertAlmostEqual(fossil['Fossil CO2 from roaster capture residue disposal'] * h2,
-                               captured, places=9)
+        # The captured fossil carbonate shares the permanence of the biogenic carbonate with the same fate:
+        # stored, so not released, and not credited.
+        self.assertTrue(lca._LCA['carbon_storage']['credit_stored_carbon'])
+        self.assertAlmostEqual(fossil['Fossil CO2 from roaster capture residue disposal'], 0.0, places=12)
         wastewater = fossil['Fossil oxalate CO2 from wastewater treatment'] * h2
         self.assertGreater(wastewater, 0.0)
         # The incoming oxalate is the sole fossil carbon source in the REE train.
